@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '1.2.0';
+const APP_VER = '2.0.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -317,7 +317,56 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
   .topbar{left:12px}.content{margin-left:0;padding:10px 12px 30px}
   .hamburger{display:flex}
 }
+/* ===== v2.0 ONYX: NEUMORPHISM + 3D ===== */
+:root{--nm:#e2e5ec;--hi:rgba(255,255,255,.92);--lo:rgba(22,27,38,.22);
+ --nm-out:8px 8px 18px var(--lo),-7px -7px 16px var(--hi);
+ --nm-sm:4px 4px 9px var(--lo),-3px -3px 8px var(--hi);
+ --press:inset 3px 3px 7px var(--lo),inset -3px -3px 7px var(--hi);--raise:var(--nm-out);--raise-sm:var(--nm-sm)}
+html,body{overflow-x:clip}
+body{background:var(--nm)}
+.panel,.topbar,.stat-card,.stat-card.c2,.stat-card.c3,.stat-card.c4,.modal-content{background:var(--nm);border:1px solid rgba(255,255,255,.55)}
+.panel,.topbar,.stat-card{box-shadow:var(--nm-out)}
+.panel,.stat-card{border-radius:18px}
+.panel-head h6,.topbar .title{letter-spacing:-.2px}
+.stat-card{border-bottom:4px solid var(--teal);transform-style:preserve-3d;transition:box-shadow .2s}
+.stat-card:hover{transform:none}
+.stat-card .ico{transform:translateZ(24px);border-radius:12px;box-shadow:0 5px 0 var(--navy-2),0 10px 16px var(--lo)}
+.sidebar{border-radius:20px;border-right:3px solid var(--teal);box-shadow:10px 12px 26px var(--lo)}
+.nav-link-c{border-radius:12px}
+.nav-link-c.active{background:var(--nm);box-shadow:0 4px 0 var(--teal),0 9px 16px rgba(0,0,0,.35)}
+.btn{border-radius:11px}
+.btn-primary-c,.btn-success,.btn-warning,.btn-danger{box-shadow:0 4px 0 rgba(0,0,0,.28),0 8px 14px var(--lo)}
+.btn:active,.btn-primary-c:active{transform:translateY(3px);box-shadow:0 1px 0 rgba(0,0,0,.28)}
+[class*="btn-outline"]:not(:hover){background:var(--nm);box-shadow:var(--nm-sm)}
+.form-control,.form-select{background:var(--nm)}
+.info-box,.emp-quick,.table-responsive,.list-group-item:not(.active){background:var(--nm)}
+.info-box{border:0;box-shadow:var(--nm-sm)}
+.info-box h6{background:transparent;border-bottom:2px solid var(--teal)}
+.info-row{border-color:rgba(22,27,38,.08)}
+.table>:not(caption)>*>*{background-color:transparent}
+.table thead th{background:linear-gradient(180deg,var(--t-th1),var(--t-th2))}
+.login-card{border-radius:24px;transform-style:preserve-3d;animation:none;box-shadow:0 40px 80px rgba(0,0,0,.6),0 6px 0 var(--teal),inset 0 1px 0 rgba(255,255,255,.14)}
+.btn-login{border-radius:14px;box-shadow:0 5px 0 rgba(0,0,0,.45),0 14px 24px rgba(0,0,0,.35)}
+.login-pill-input{border-radius:14px;box-shadow:inset 3px 3px 8px rgba(0,0,0,.4)}
+.section.active{animation:none}
+.ord-btn{border:0;background:var(--nm);box-shadow:var(--nm-sm);border-radius:8px;width:32px;height:30px;color:var(--navy)}
+.ord-btn:active{box-shadow:var(--press)}
+/* perbaikan tampilan HP */
+.content,.content .row>*,.info-grid>*{min-width:0}
+.info-grid{grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr))}
+.topbar .title{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:575px){
+ .emp-quick{grid-template-columns:repeat(2,1fr)}
+ .emp-hero{flex-wrap:wrap}
+ .topbar{padding:0 10px}.hamburger{margin-right:8px;flex-shrink:0}
+ .user-chip{padding:3px}
+}
+html.lenis,html.lenis body{height:auto}
+.lenis.lenis-smooth{scroll-behavior:auto!important}
 </style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/motion@11.11.17/dist/motion.js"></script>
 </head>
 <body>
 
@@ -929,6 +978,7 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
           <div class="panel">
             <div class="panel-head">
               <h6><i class="bi bi-sliders me-1"></i> Setting Menu &amp; Hak Akses: <span class="text-primary" id="lblRoleSelected">Super Admin</span></h6>
+              <button class="btn btn-sm btn-outline-primary" onclick="terapkanUrutanKaryawan()">Terapkan urutan ke semua karyawan</button>
               <button class="btn btn-sm btn-success" id="btnSaveOtoritas" onclick="simpanOtoritas()"><i class="bi bi-save me-1"></i> Simpan Otoritas</button>
             </div>
             <div class="panel-body">
@@ -1584,6 +1634,13 @@ const DEFAULT_ROLES = {
   }
 };
 
+// Urutan menu per role. Menu baru di MENU_CATALOG otomatis muncul di urutan paling bawah.
+function orderedMenus(role){
+  const saved = (DB.get('menuOrder', {}) || {})[role] || [];
+  const pos = id => { const i = saved.indexOf(id); return i < 0 ? saved.length + MENU_CATALOG.findIndex(m => m.id === id) : i; };
+  return [...MENU_CATALOG].sort((a, b) => pos(a.id) - pos(b.id));
+}
+
 function seedDatabase(){
   let roles = DB.get('roles', null);
   if (!roles) {
@@ -1872,7 +1929,7 @@ function bootApp(){
   refreshNotifBadges();
 
   const pendingCnt = getPendingApprovalsForUser(currentUser).length;
-  const firstMenu = MENU_CATALOG.find(m => canAccess(m.id, 'v'));
+  const firstMenu = orderedMenus(currentUser.role).find(m => canAccess(m.id, 'v'));
   if (firstMenu) goPage(firstMenu.id);
 
   if (pendingCnt > 0){
@@ -1885,9 +1942,12 @@ function bootApp(){
 function buildSidebar(){
   const nav = document.getElementById('sidebarNav');
   let html = '', lastGroup = '';
-  MENU_CATALOG.forEach(m => {
-    if (!canAccess(m.id, 'v')) return;
-    if (m.group !== lastGroup){
+  const menus = orderedMenus(currentUser.role).filter(m => canAccess(m.id, 'v'));
+  // judul kelompok disembunyikan bila urutan kustom mencampur kelompok
+  const runs = menus.filter((m, i) => i === 0 || m.group !== menus[i-1].group).length;
+  const showGroup = runs === new Set(menus.map(m => m.group)).size;
+  menus.forEach(m => {
+    if (showGroup && m.group !== lastGroup){
       html += `<div class="nav-sec">${m.group}</div>`;
       lastGroup = m.group;
     }
@@ -1929,6 +1989,7 @@ function goPage(pageId){
   if (pageId === 'otoritas') renderOtoritas();
   if (pageId === 'logs') renderLogs();
   if (pageId === 'pengaturan') loadPengaturan();
+  if (meta && typeof meta.render === 'function') meta.render();
   applyActionPermissions(pageId);
   refreshNotifBadges();
 }
@@ -3470,14 +3531,14 @@ function renderOtoritas(){
   document.getElementById('lblRoleSelected').textContent = selectedRoleEdit;
   const isSA = selectedRoleEdit === 'Super Admin';
   document.getElementById('alertSuperAdminLock').style.display = isSA ? '' : 'none';
-  document.getElementById('btnSaveOtoritas').disabled = isSA;
+  document.getElementById('btnSaveOtoritas').disabled = false;
 
   const permObj = roles[selectedRoleEdit] || {};
-  document.getElementById('tblOtoritasMatrix').innerHTML = MENU_CATALOG.map(m => {
+  document.getElementById('tblOtoritasMatrix').innerHTML = orderedMenus(selectedRoleEdit).map(m => {
     const p = permObj[m.id] || { v:0, c:0, e:0, d:0 };
     const dis = isSA ? 'disabled' : '';
     return `<tr>
-      <td class="fw-semibold"><i class="bi ${m.icon} me-2 text-primary"></i>${m.label}</td>
+      <td class="fw-semibold text-nowrap"><button type="button" class="ord-btn me-1" onclick="geserMenu(this,-1)" aria-label="Naikkan ${m.label}"><i class="bi bi-arrow-up"></i></button><button type="button" class="ord-btn me-2" onclick="geserMenu(this,1)" aria-label="Turunkan ${m.label}"><i class="bi bi-arrow-down"></i></button><i class="bi ${m.icon} me-2 text-primary"></i>${m.label}</td>
       <td><span class="badge-soft info">${m.group}</span></td>
       <td class="text-center"><input type="checkbox" class="form-check-input perm-chk" data-menu="${m.id}" data-act="v" ${p.v?'checked':''} ${dis}></td>
       <td class="text-center"><input type="checkbox" class="form-check-input perm-chk" data-menu="${m.id}" data-act="c" ${p.c?'checked':''} ${dis}></td>
@@ -3511,8 +3572,31 @@ function hapusRole(r){
   renderOtoritas();
 }
 
+function geserMenu(btn, arah){
+  const tr = btn.closest('tr');
+  const lain = arah < 0 ? tr.previousElementSibling : tr.nextElementSibling;
+  if (!lain) return;
+  arah < 0 ? lain.before(tr) : lain.after(tr);
+}
+
+function bacaUrutanMatrix(){
+  return [...document.querySelectorAll('#tblOtoritasMatrix tr')].map(tr => tr.querySelector('.perm-chk').dataset.menu);
+}
+
+function terapkanUrutanKaryawan(){
+  const ids = bacaUrutanMatrix(), order = DB.get('menuOrder', {}) || {};
+  ['Karyawan','Kepala Seksi','Kepala Bagian'].forEach(r => order[r] = ids);
+  DB.set('menuOrder', order);
+  addLog('Update Urutan Menu', 'Diterapkan ke Karyawan, Kepala Seksi, Kepala Bagian');
+  buildSidebar();
+  toast('✅ Urutan menu diterapkan ke semua role karyawan.');
+}
+
 function simpanOtoritas(){
-  if (selectedRoleEdit === 'Super Admin') return;
+  const order = DB.get('menuOrder', {}) || {};
+  order[selectedRoleEdit] = bacaUrutanMatrix();
+  DB.set('menuOrder', order);
+  if (selectedRoleEdit === 'Super Admin'){ buildSidebar(); goPage('otoritas'); toast('✅ Urutan menu disimpan.'); return; }
   const roles = DB.get('roles', DEFAULT_ROLES);
   const updated = {};
   MENU_CATALOG.forEach(m => updated[m.id] = { v:0, c:0, e:0, d:0 });
@@ -3689,7 +3773,7 @@ function simpanGantiPass(){
 
 function backupJSON(){
   const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja'].forEach(k => data[k] = DB.get(k, null));
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder'].forEach(k => data[k] = DB.get(k, null));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
   a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
@@ -3715,7 +3799,9 @@ function resetSemuaData(){
 
 // ==================== TEMA WARNA ====================
 const TEMA_PRESETS = [
-  { id:'slate', name:'Steel Teal (Default)', p:'#2C4A66', a:'#58B3BD', b:'#A9B8C6' },
+  { id:'onyx', name:'Onyx Crimson (Default)', p:'#161B28', a:'#B3213C', b:'#C4C9D4' },
+  { id:'brass', name:'Onyx Brass', p:'#141922', a:'#9A6B16', b:'#CFCBC2' },
+  { id:'slate', name:'Steel Teal', p:'#2C4A66', a:'#58B3BD', b:'#A9B8C6' },
   { id:'emerald', name:'Emerald Sage', p:'#1B4332', a:'#2D6A4F', b:'#95B8A8' },
   { id:'royal', name:'Royal Sapphire', p:'#1E3A8A', a:'#2563EB', b:'#9BB4D8' },
   { id:'plum', name:'Twilight Plum', p:'#3B1D5E', a:'#7C3AED', b:'#B5A4CC' },
@@ -3730,7 +3816,7 @@ function applyTema(p, a, b){
   const accRgb = hexRgb(a).join(',');
   Object.entries({
     '--navy':p, '--navy-2':mixHex(p,'#000000',.25), '--gold':a, '--gold-2':mixHex(a,'#ffffff',.45),
-    '--bg':b, '--tx':mixHex(p,'#0f172a',.4), '--tx2':mixHex(p,'#64748b',.45),
+    '--bg':b, '--nm':mixHex(b,'#ffffff',.48), '--tx':mixHex(p,'#0f172a',.4), '--tx2':mixHex(p,'#64748b',.45),
     '--teal':a, '--teal2':mixHex(a,'#000000',.25),
     '--t-bg1':mixHex(b,'#ffffff',.18), '--t-bg2':b, '--t-bg3':mixHex(b,'#000000',.16),
     '--t-side1':mixHex(p,'#ffffff',.1), '--t-side2':mixHex(p,'#000000',.28), '--t-tealA':mixHex(a,'#ffffff',.14),
@@ -3743,7 +3829,7 @@ function applyTema(p, a, b){
     '--t-modal':mixHex(b,'#ffffff',.82), '--t-input':mixHex(b,'#ffffff',.9),
     '--l-bg1':mixHex(p,'#000000',.25), '--l-bg2':mixHex(p,'#000000',.58), '--l-bg3':mixHex(p,'#000000',.75),
     '--l-card1':`rgba(${hexRgb(p).join(',')},.94)`, '--l-card2':`rgba(${hexRgb(mixHex(p,'#000000',.45)).join(',')},.98)`, '--l-card3':mixHex(p,'#000000',.64),
-    '--l-acc':a, '--l-acc-rgb':accRgb, '--l-btn1':mixHex(a,'#ffffff',.08), '--l-btn2':mixHex(a,'#000000',.28)
+    '--l-acc':mixHex(a,'#ffffff',.38), '--l-acc-rgb':accRgb, '--l-btn1':mixHex(a,'#ffffff',.08), '--l-btn2':mixHex(a,'#000000',.28)
   }).forEach(([k,v]) => r.setProperty(k, v));
 }
 function renderTemaPresets(){
@@ -3762,7 +3848,7 @@ function renderTemaPresets(){
 function pilihTemaPreset(id){ const t = TEMA_PRESETS.find(x => x.id === id); if (!t) return; applyTema(t.p, t.a, t.b); renderTemaPresets(); DB.set('tema', t); }
 function temaCustom(){ applyTema(document.getElementById('temaP').value, document.getElementById('temaA').value, document.getElementById('temaB').value); }
 function temaSimpan(){ DB.set('tema', { id:'custom', name:'Kustom', p:document.getElementById('temaP').value, a:document.getElementById('temaA').value, b:document.getElementById('temaB').value }); toast('✅ Tema disimpan.'); }
-function temaReset(){ pilihTemaPreset('slate'); toast('✅ Tema dikembalikan ke bawaan.'); }
+function temaReset(){ pilihTemaPreset('onyx'); toast('✅ Tema dikembalikan ke bawaan.'); }
 
 // ==================== 10. EVALUASI KINERJA & POPUP KARYAWAN TERBAIK ====================
 let chKinerjaTop = null;
@@ -4037,6 +4123,44 @@ function openBestKaryawanPopup(manual){
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBestKaryawan')).show();
 }
 
+// ==================== EFEK: GSAP, MOTION, LENIS ====================
+window.addEventListener('DOMContentLoaded', () => {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (window.Lenis){
+    const lenis = new Lenis({ lerp:.11, prevent: n => !!n.closest?.('.modal,.sidebar,.dropdown-menu,.table-responsive,textarea') });
+    const raf = t => { lenis.raf(t); requestAnimationFrame(raf); };
+    requestAnimationFrame(raf);
+  }
+  if (window.gsap){
+    const masuk = () => gsap.fromTo('.section.active > *', { y:28, rotationX:-8, opacity:0, transformPerspective:900 },
+      { y:0, rotationX:0, opacity:1, duration:.55, stagger:.07, ease:'power3.out', overwrite:true, clearProps:'transform,opacity' });
+    const obs = new MutationObserver(list => { if (list.some(m => m.target.classList.contains('active') && !(m.oldValue||'').split(' ').includes('active'))) masuk(); });
+    document.querySelectorAll('.section').forEach(x => obs.observe(x, { attributes:true, attributeFilter:['class'], attributeOldValue:true }));
+    masuk();
+    gsap.from('.login-card', { y:40, rotationX:12, opacity:0, transformPerspective:1100, duration:.8, ease:'power3.out', clearProps:'opacity' });
+    // kemiringan 3D, hanya untuk mouse
+    if (matchMedia('(hover:hover) and (pointer:fine)').matches){
+      const miring = (el, e, max) => {
+        const r = el.getBoundingClientRect();
+        gsap.to(el, { rotationY:((e.clientX-r.left)/r.width-.5)*max, rotationX:-((e.clientY-r.top)/r.height-.5)*max, transformPerspective:900, duration:.35 });
+      };
+      document.addEventListener('pointermove', e => {
+        const el = e.target.closest('.stat-card,.login-card'); if (el) miring(el, e, el.classList.contains('login-card') ? 3 : 10);
+      });
+      document.addEventListener('pointerout', e => {
+        const el = e.target.closest('.stat-card,.login-card');
+        if (el && !el.contains(e.relatedTarget)) gsap.to(el, { rotationX:0, rotationY:0, duration:.5 });
+      });
+    }
+  }
+  if (window.Motion){
+    document.addEventListener('pointerdown', e => {
+      const el = e.target.closest('.nav-link-c,.user-chip,.notif-btn');
+      if (el) Motion.animate(el, { scale:[.94,1] }, { type:'spring', stiffness:420, damping:16 });
+    });
+  }
+});
+
 // ==================== INIT ====================
 (async function init(){
   seedDatabase();
@@ -4052,6 +4176,8 @@ function openBestKaryawanPopup(manual){
 
   await SYNC.hydrate();
   seedDatabase();
+  if (DB.get('uiVer', 1) < 2){ DB.set('tema', TEMA_PRESETS[0]); DB.set('uiVer', 2); }
+  const t2 = DB.get('tema', TEMA_PRESETS[0]); applyTema(t2.p, t2.a, t2.b);
   renderLogoElements();
 
   const inpNow = document.getElementById('loginUser');
