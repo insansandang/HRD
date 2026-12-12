@@ -195,6 +195,10 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
   background:rgba(255,255,255,.05);border:1px solid rgba(var(--l-acc-rgb),.2);color:rgba(255,255,255,.75);
 }
 .login-hint-box code{color:var(--l-acc);background:rgba(var(--l-acc-rgb),.14);padding:1px 5px;border-radius:4px}
+.login-company-values{margin-top:20px;padding:16px 18px;border:1px solid rgba(var(--l-acc-rgb),.38);border-radius:16px;background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(var(--l-acc-rgb),.08));box-shadow:inset 0 1px 0 rgba(255,255,255,.1);max-height:245px;overflow:auto}
+.login-company-values .values-title{font-size:12px;font-weight:800;letter-spacing:1.1px;color:var(--l-acc);margin-bottom:10px}
+.login-company-values .values-block{margin-top:8px}.login-company-values .values-block b{font-size:11px;color:#fff;text-transform:uppercase;letter-spacing:.6px}
+.login-company-values .values-block p{font-size:11.5px;line-height:1.55;color:rgba(255,255,255,.82);white-space:pre-line;margin:3px 0 0}
 
 @media(max-width:820px){
   .login-card{padding:26px 22px 30px}
@@ -364,8 +368,10 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
           <button type="submit" class="btn-login">Sign In</button>
         </form>
 
-        <div class="login-hint-box">
-          <b>Akun Bawaan:</b> Admin: <code>superadmin</code> / <code>password123</code> • Staff HRD: <code>hrd</code> / <code>password123</code> • Karyawan (ESS): gunakan <b>NIP</b> / <code>password123</code>
+        <div class="login-hint-box login-company-values" id="loginCompanyValues">
+          <div class="values-title">VISI &amp; MISI PERUSAHAAN</div>
+          <div class="values-block"><b>Visi</b><p id="loginVision">Visi perusahaan belum diatur.</p></div>
+          <div class="values-block"><b>Misi</b><p id="loginMission">Misi perusahaan belum diatur.</p></div>
         </div>
       </div>
 
@@ -993,6 +999,19 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
             </div>
           </div>
         </div>
+        <div class="col-12">
+          <div class="panel">
+            <div class="panel-head"><h6><i class="bi bi-bullseye me-1"></i> Visi &amp; Misi Perusahaan</h6></div>
+            <div class="panel-body">
+              <p class="small text-muted">Visi dan misi akan ditampilkan pada halaman login. Ukuran dan bingkai menyesuaikan isi; teks panjang dapat digulir.</p>
+              <div class="row g-3">
+                <div class="col-lg-5"><label class="form-label" for="setVision">Visi Perusahaan</label><textarea class="form-control" id="setVision" rows="3" maxlength="1200" placeholder="Tuliskan visi perusahaan..."></textarea></div>
+                <div class="col-lg-7"><label class="form-label" for="setMission">Misi Perusahaan</label><textarea class="form-control" id="setMission" rows="3" maxlength="2000" placeholder="Tuliskan misi perusahaan..."></textarea></div>
+              </div>
+              <button class="btn btn-primary-c mt-3" onclick="simpanVisiMisi()"><i class="bi bi-save me-1"></i> Simpan Visi &amp; Misi</button>
+            </div>
+          </div>
+        </div>
         <div class="col-lg-6">
           <div class="panel">
             <div class="panel-head"><h6><i class="bi bi-palette-fill me-1"></i> Tampilan &amp; Warna Tema</h6></div>
@@ -1511,11 +1530,11 @@ function toast(msg){
 
 // ==================== DEFINISI MENU & OTORITAS (RBAC) ====================
 const MENU_CATALOG = [
-  { id:'dashboard', label:'Dashboard Analitik', icon:'bi-speedometer2', group:'Utama' },
+  { id:'dashboard', label:'Dashboard', icon:'bi-speedometer2', group:'Utama' },
+  { id:'karyawan', label:'Profil Karyawan', icon:'bi-people-fill', group:'Utama' },
   { id:'profilsaya', label:'Profil & Info Saya (ESS)', icon:'bi-person-badge', group:'Utama' },
   { id:'cutisaya', label:'Pengajuan & Approval Cuti', icon:'bi-calendar-plus-fill', group:'Utama' },
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
-  { id:'karyawan', label:'Database Karyawan', icon:'bi-people-fill', group:'Kepegawaian' },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
@@ -1601,7 +1620,8 @@ function seedDatabase(){
     { dept:'Gudang & Logistik', nama:'Gudang Barang Jadi' }
   ]);
   if (!DB.get('jabatans', null)) DB.set('jabatans', ['Direktur','Kepala Bagian','Manager','Kepala Seksi','Supervisor','Leader','Staff','Operator','Admin','Security']);
-  if (!DB.get('settings', null)) DB.set('settings', { appName:'HRIS PRO', company:'PT. INSANSANDANG INTERNUSA', address:'Kabupaten Bandung, Jawa Barat', logo:'' });
+  if (!DB.get('settings', null)) DB.set('settings', { appName:'HRIS PRO', company:'PT. INSANSANDANG INTERNUSA', address:'Kabupaten Bandung, Jawa Barat', logo:'', vision:'', mission:'' });
+  else { const st = DB.get('settings', {}); if (st.vision === undefined) st.vision = ''; if (st.mission === undefined) st.mission = ''; DB.set('settings', st); }
   if (!DB.get('jamKerja', null)) DB.set('jamKerja', { masuk:'08:00', pulang:'17:00', toleransi:15 });
   if (!DB.get('absensi', null)) DB.set('absensi', []);
   if (!DB.get('cuti', null)) DB.set('cuti', []);
@@ -3583,6 +3603,8 @@ function loadPengaturan(){
   document.getElementById('setAppName').value = st.appName || 'HRIS PRO';
   document.getElementById('setCompany').value = st.company || '';
   document.getElementById('setAddress').value = st.address || '';
+  document.getElementById('setVision').value = st.vision || '';
+  document.getElementById('setMission').value = st.mission || '';
   renderLogoElements();
   renderTemaPresets();
 }
@@ -3594,6 +3616,23 @@ function renderLogoElements(){
   document.getElementById('loginTitle').textContent = appNm + '.';
   document.getElementById('sideCompany').textContent = appNm;
   document.getElementById('sideSub').textContent = st.company || 'DATABASE KARYAWAN';
+  renderVisiMisiLogin();
+}
+function renderVisiMisiLogin(){
+  const st = DB.get('settings', {});
+  const vision = document.getElementById('loginVision');
+  const mission = document.getElementById('loginMission');
+  if (vision) vision.textContent = st.vision || 'Visi perusahaan belum diatur.';
+  if (mission) mission.textContent = st.mission || 'Misi perusahaan belum diatur.';
+}
+function simpanVisiMisi(){
+  const st = DB.get('settings', {});
+  st.vision = document.getElementById('setVision').value.trim();
+  st.mission = document.getElementById('setMission').value.trim();
+  DB.set('settings', st);
+  renderVisiMisiLogin();
+  addLog('Pengaturan Visi & Misi', 'Memperbarui visi dan misi perusahaan');
+  toast('✅ Visi dan misi perusahaan berhasil disimpan.');
 }
 function uploadCompanyLogo(e){
   const f = e.target.files[0]; if (!f) return;
