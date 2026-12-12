@@ -17,11 +17,10 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.0';
+const APP_VER = '2.0.1';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
-  const pending = Object.create(null);
   let timer = null;
   try {
     if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL) && window.supabase) {
@@ -39,27 +38,37 @@ const SYNC = (function(){
     b.title = msg;
   }
 
+  // Antrean perubahan disimpan di localStorage agar tidak hilang saat halaman dimuat ulang.
+  const OUTBOX = APP_PREFIX + '__outbox', PERNAH = APP_PREFIX + '__pernahSync';
+  let cloudSiap = false, initSelesai = false, sibuk = false;
+  const antrean = () => { try { return JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch(e){ return []; } };
+  const simpanAntrean = a => localStorage.setItem(OUTBOX, JSON.stringify(a));
+  function jadwalkan(){ clearTimeout(timer); timer = setTimeout(flush, 600); }
+
   async function flush(){
-    if (!client) return;
-    const keys = Object.keys(pending);
+    if (!client || !cloudSiap || sibuk) return;   // jangan upload sebelum data cloud terbaca
+    const keys = antrean();
     if (!keys.length) { state = 'ok'; msg = 'Semua data tersinkron'; paint(); return; }
+    sibuk = true;
     try {
-      const rows = keys.map(k => ({ key: APP_PREFIX + k, value: pending[k], updated_at: new Date().toISOString() }));
+      const kirim = {};
+      keys.forEach(k => kirim[k] = localStorage.getItem(APP_PREFIX + k));
+      const rows = keys.filter(k => kirim[k] !== null).map(k => ({ key: APP_PREFIX + k, value: JSON.parse(kirim[k]), updated_at: new Date().toISOString() }));
       const { error } = await client.from('kv_store').upsert(rows, { onConflict: 'key' });
       if (error) throw error;
-      keys.forEach(k => delete pending[k]);
-      state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID'); paint();
-    } catch(e) {
-      state = 'error'; msg = e.message; paint();
-    }
+      simpanAntrean(antrean().filter(k => !keys.includes(k) || localStorage.getItem(APP_PREFIX + k) !== kirim[k]));
+      state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
+      if (antrean().length) jadwalkan();
+    } catch(e) { state = 'error'; msg = e.message; }
+    sibuk = false; paint();
   }
 
-  function push(k, v){
-    if (!client) return;
-    pending[k] = v;
-    state = 'connecting'; paint();
-    clearTimeout(timer);
-    timer = setTimeout(flush, 600);
+  // Data bawaan yang dibuat saat aplikasi dibuka TIDAK boleh masuk antrean.
+  function push(k){
+    if (!initSelesai || !(cloudSiap || localStorage.getItem(PERNAH))) return;
+    const a = antrean(); if (!a.includes(k)) { a.push(k); simpanAntrean(a); }
+    if (client && cloudSiap) { state = 'connecting'; paint(); jadwalkan(); }
+    else { state = 'error'; msg = 'Belum terkirim ke cloud'; paint(); }
   }
 
   async function hydrate(){
@@ -67,18 +76,24 @@ const SYNC = (function(){
     try {
       const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
       if (error) throw error;
-      if (data && data.length) {
-        data.forEach(r => {
-          const cleanKey = r.key.slice(APP_PREFIX.length);
-          localStorage.setItem(APP_PREFIX + cleanKey, JSON.stringify(r.value));
-        });
+      const tertunda = antrean();
+      data.forEach(r => {
+        const k = r.key.slice(APP_PREFIX.length);
+        if (!tertunda.includes(k)) localStorage.setItem(r.key, JSON.stringify(r.value));
+      });
+      if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','logs','uiVer']
+          .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
+      cloudSiap = true; localStorage.setItem(PERNAH, '1');
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
     } catch(e) {
       state = 'error'; msg = 'Menggunakan cache lokal'; paint();
     }
   }
-  return { push, flush, hydrate, paint };
+  function mulai(){ initSelesai = true; flush(); }
+  window.addEventListener('online', async () => { if (!cloudSiap) { await hydrate(); } flush(); });
+  return { push, flush, hydrate, paint, mulai };
 })();
 </script>
 
@@ -414,7 +429,7 @@ html.lenis,html.lenis body{height:auto}
           </div>
 
           <div class="alert alert-danger py-2 px-3 d-none small rounded-4" id="loginErr"></div>
-          <button type="submit" class="btn-login">Sign In</button>
+          <button type="submit" class="btn-login" id="btnLogin" disabled>Memuat data...</button>
         </form>
 
         <div class="login-hint-box login-company-values" id="loginCompanyValues">
@@ -4179,6 +4194,10 @@ window.addEventListener('DOMContentLoaded', () => {
   if (DB.get('uiVer', 1) < 2){ DB.set('tema', TEMA_PRESETS[0]); DB.set('uiVer', 2); }
   const t2 = DB.get('tema', TEMA_PRESETS[0]); applyTema(t2.p, t2.a, t2.b);
   renderLogoElements();
+
+  SYNC.mulai();
+  const btnLogin = document.getElementById('btnLogin');
+  btnLogin.disabled = false; btnLogin.textContent = 'Sign In';
 
   const inpNow = document.getElementById('loginUser');
   if (inpNow && inpNow.value) previewLoginAvatar(inpNow.value);
