@@ -1098,6 +1098,23 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
     </div>
 
     <!-- 11. PENGATURAN UMUM & TEMA -->
+    <div class="section" id="sec-idcard">
+      <div class="row g-3">
+        <div class="col-lg-7"><div class="panel"><div class="panel-head"><h6>Cetak ID card massal</h6></div><div class="panel-body">
+          <label class="form-label" for="idcNomor">No. ID Card / NIP (satu per baris, atau pisahkan dengan koma)</label>
+          <textarea id="idcNomor" class="form-control mb-2" rows="6" placeholder="2460-0001" oninput="pratinjauKartu()"></textarea>
+          <select id="idcDept" class="form-select mb-2" onchange="tambahDeptKartu(this.value); this.value=''"></select>
+          <div id="idcInfo" class="small mb-2"></div>
+          <button class="btn btn-primary" onclick="cetakMassal()"><i class="bi bi-printer me-1"></i> Cetak kartu</button>
+          <div id="idcPrev" class="d-flex flex-wrap gap-2 mt-3"></div>
+        </div></div></div>
+        <div class="col-lg-5"><div class="panel"><div class="panel-head"><h6>Warna per departemen</h6></div><div class="panel-body">
+          <label class="form-check mb-3"><input type="checkbox" class="form-check-input" id="idcJab" onchange="simpanOpsiKartu(null, this.checked)"> <span>Tampilkan jabatan</span></label>
+          <div id="idcWarna"></div>
+        </div></div></div>
+      </div>
+    </div>
+
     <div class="section" id="sec-pengumuman">
       <div class="panel p-3 mb-3 perm-create">
         <input type="hidden" id="pgId">
@@ -1687,6 +1704,7 @@ const MENU_CATALOG = [
   { id:'profilsaya', label:'Profil & Info Saya (ESS)', icon:'bi-person-badge', group:'Layanan Saya' },
   { id:'cutisaya', label:'Pengajuan & Approval Cuti', icon:'bi-calendar-plus-fill', group:'Layanan Saya' },
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
+  { id:'idcard', label:'Cetak ID Card', icon:'bi-person-vcard', group:'Kepegawaian', render:()=>renderIdCard() },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
@@ -1765,6 +1783,10 @@ function seedDatabase(){
     if (changed) DB.set('roles', roles);
   }
 
+  if (Object.values(roles).some(r => !r.idcard)) {
+    Object.keys(roles).forEach(n => { if (!roles[n].idcard) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].idcard = {v:x,c:x,e:x,d:x}; } });
+    DB.set('roles', roles);
+  }
   if (Object.values(roles).some(r => !r.pengumuman)) {
     Object.keys(roles).forEach(n => { if (!roles[n].pengumuman) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].pengumuman = {v:1,c:x,e:x,d:x}; } });
     DB.set('roles', roles);
@@ -2807,31 +2829,104 @@ function renderProfilSaya(){
   document.getElementById('profilSayaBody').innerHTML = a ? buildProfilHTML(a) : '<div class="p-4 text-center text-muted">Data profil karyawan tidak ditemukan. Hubungi HRD.</div>';
 }
 
-function cetakKartu(id){
-  const a = DB.get('karyawan', []).find(x => String(x.id) === String(id)); if (!a) return;
-  const st = DB.get('settings', {});
-  const av = a.foto ? `<img src="${a.foto}" style="width:100%;height:100%;object-fit:cover;object-position:center 18%">` : esc(a.nama[0]);
-  const logoImg = st.logo ? `<img src="${st.logo}" style="height:24px;width:24px;object-fit:contain;border-radius:4px;background:#fff;padding:2px">` : '';
+// ==================== ID CARD ====================
+const WARNA_KARTU = ['#003a8c','#0b6b45','#a3341f','#5b2a86','#8a5a00','#00697a','#9b1c56','#37474f','#1d1d1f'];
+function warnaDept(d){
+  const st = DB.get('settings', {}), i = DB.get('depts', []).indexOf(d);
+  return (st.kartuWarna || {})[d] || WARNA_KARTU[Math.max(i,0) % WARNA_KARTU.length];
+}
+function namaKartu(n){
+  const p = String(n || '').trim().split(/\s+/);
+  return (p.join(' ').length <= 18 || p.length < 2) ? p.join(' ') : p[0] + ' ' + p.slice(1).map(x => x[0] + '.').join(' ');
+}
+function teksSvg(t, x, y, size, max, attr){
+  t = String(t || '');
+  const pas = t.length * size * .6 > max ? ` textLength="${max}" lengthAdjust="spacingAndGlyphs"` : '';
+  return `<text x="${x}" y="${y}" font-size="${size}"${pas} ${attr}>${esc(t)}</text>`;
+}
+function svgKartu(a, i){
+  const st = DB.get('settings', {}), c = warnaDept(a.dept), tengah = 'text-anchor="middle" font-weight="700"';
+  const jab = st.kartuJabatan !== false && a.jabatan;
+  const baris = [''];
+  String(st.address || '').split(/\s+/).forEach(k => {
+    const n = baris.length - 1;
+    if (baris[n] && (baris[n] + ' ' + k).length > 30) baris.push(k); else baris[n] = (baris[n] + ' ' + k).trim();
+  });
+  return `<svg class="idc" viewBox="0 0 540 860" font-family="'Segoe UI',Roboto,Arial,sans-serif" xmlns="http://www.w3.org/2000/svg">
+  <defs><clipPath id="kartu${i}"><rect width="540" height="860" rx="36"/></clipPath><clipPath id="foto${i}"><circle cx="270" cy="322" r="148"/></clipPath></defs>
+  <g clip-path="url(#kartu${i})" fill="${c}">
+    <rect width="540" height="860" fill="#fff"/>
+    ${st.logo ? `<image href="${st.logo}" x="30" y="40" width="108" height="108"/>` : ''}
+    <rect x="152" y="42" width="3" height="104"/>
+    ${teksSvg(st.company, 170, 77, 25, 345, 'font-weight="700"')}
+    ${baris.slice(0,3).map((b,n) => teksSvg(b, 170, 109 + n*25, 20, 345, '')).join('')}
+    <circle cx="270" cy="322" r="157" fill="none" stroke="${c}" stroke-width="5" opacity=".75"/>
+    <circle cx="270" cy="322" r="148"/>
+    ${a.foto ? `<image href="${a.foto}" x="122" y="174" width="296" height="296" preserveAspectRatio="xMidYMin slice" clip-path="url(#foto${i})"/>`
+             : `<text x="270" y="362" font-size="120" fill="#fff" ${tengah}>${esc((a.nama||'?')[0])}</text>`}
+    ${teksSvg(namaKartu(a.nama).toUpperCase(), 270, 552, 46, 480, tengah)}
+    <rect x="40" y="573" width="460" height="3"/>
+    ${teksSvg(a.dept, 270, 620, 34, 470, tengah)}
+    ${jab ? teksSvg(a.jabatan, 270, 654, 25, 460, 'text-anchor="middle"') : ''}
+    <rect x="148" y="${jab ? 672 : 650}" width="244" height="58" rx="29"/>
+    ${teksSvg(a.nip, 270, jab ? 713 : 691, 36, 210, tengah + ' style="fill:#fff"')}
+    <path d="M0 665C90 770 230 800 330 785S490 725 540 690V860H0Z" opacity=".25"/>
+    <path d="M0 705C90 790 220 818 330 800S480 750 540 715V860H0Z" opacity=".65"/>
+    <path d="M0 748C110 815 240 822 350 808S490 775 540 748V860H0Z"/>
+  </g><rect x="1" y="1" width="538" height="858" rx="35" fill="none" stroke="#cbd5e1" stroke-width="2"/></svg>`;
+}
+function printKartu(list){
   const w = window.open('', '_blank');
-  w.document.write(`<html><head><title>ID Card - ${esc(a.nama)}</title><style>
-    body{font-family:sans-serif;display:flex;justify-content:center;padding:30px;background:#f1f5f9}
-    .card{width:340px;height:215px;border-radius:16px;background:linear-gradient(135deg,#22394F,#36536F);color:#fff;overflow:hidden;box-shadow:0 10px 25px rgba(0,0,0,.25);position:relative;-webkit-print-color-adjust:exact}
-    .hd{padding:10px 14px;border-bottom:2px solid #58B3BD;font-weight:800;font-size:12px;display:flex;align-items:center;gap:8px}
-    .bd{display:flex;gap:12px;padding:12px 14px}
-    .ph{width:68px;height:86px;border-radius:10px;background:#58B3BD;color:#22394F;font-size:32px;font-weight:800;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
-    .ft{position:absolute;bottom:0;left:0;right:0;background:#58B3BD;color:#1F3347;font-size:10px;font-weight:700;padding:5px 14px;display:flex;justify-content:space-between}
-  </style></head><body><div class="card">
-    <div class="hd">${logoImg}<div>${esc(st.company || 'PERUSAHAAN')}<div style="font-size:9px;font-weight:400;opacity:.8">KARTU IDENTITAS KARYAWAN</div></div></div>
-    <div class="bd"><div class="ph">${av}</div><div style="font-size:11px;line-height:1.5">
-      <div style="font-size:14px;font-weight:800;margin-bottom:4px">${esc(a.nama)}</div>
-      <div>NIP: <b>${esc(a.nip)}</b></div>
-      <div>Dept: ${esc(a.dept || '-')}</div>
-      <div>Jabatan: ${esc(a.jabatan || '-')}</div>
-      <div>Masuk: ${tglID(a.tglMasuk)}</div>
-    </div></div>
-    <div class="ft"><span>${esc(a.statusKar || '')}</span><span>${esc(a.status.toUpperCase())}</span></div>
-  </div><script>window.onload=()=>window.print()<\/script></body></html>`);
+  if (!w) { toast('⚠️ Izinkan pop-up di browser untuk mencetak.'); return; }
+  w.document.write(`<html><head><title>ID Card (${list.length})</title><style>
+    @page{size:A4;margin:8mm}
+    body{margin:0;display:flex;flex-wrap:wrap;gap:4mm;justify-content:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .idc{width:54mm;height:86mm;break-inside:avoid}
+  </style></head><body>${list.map(svgKartu).join('')}<script>window.onload=()=>window.print()<\/script></body></html>`);
   w.document.close();
+}
+function cetakKartu(id){
+  const a = DB.get('karyawan', []).find(x => String(x.id) === String(id));
+  if (a) printKartu([a]);
+}
+function pilihanKartu(){
+  const norm = x => String(x || '').replace(/[^a-z0-9]/gi,'').toLowerCase();
+  const kar = DB.get('karyawan', []), ada = [], tidak = [];
+  document.getElementById('idcNomor').value.split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).forEach(no => {
+    const a = kar.find(k => norm(k.nip) === norm(no));
+    if (!a) tidak.push(no); else if (!ada.includes(a)) ada.push(a);
+  });
+  return { ada, tidak };
+}
+function pratinjauKartu(){
+  const { ada, tidak } = pilihanKartu();
+  document.getElementById('idcInfo').textContent = `${ada.length} kartu siap dicetak` + (tidak.length ? `. Tidak ditemukan: ${tidak.join(', ')}` : '');
+  document.getElementById('idcPrev').innerHTML = ada.slice(0,6).map((a,i) => `<div style="width:180px">${svgKartu(a, 'p'+i)}</div>`).join('');
+}
+function cetakMassal(){
+  const { ada } = pilihanKartu();
+  if (!ada.length) { toast('⚠️ Masukkan No. ID Card yang terdaftar.'); return; }
+  printKartu(ada); addLog('ID Card', 'Cetak massal ' + ada.length + ' kartu');
+}
+function tambahDeptKartu(dept){
+  if (!dept) return;
+  const el = document.getElementById('idcNomor');
+  el.value = [el.value.trim(), ...DB.get('karyawan', []).filter(a => a.dept === dept).map(a => a.nip)].filter(Boolean).join('\n');
+  pratinjauKartu();
+}
+function simpanOpsiKartu(dept, warna){
+  if (!canAccess('idcard','e')) return;
+  const st = DB.get('settings', {});
+  if (dept === null) st.kartuJabatan = warna; else st.kartuWarna = { ...(st.kartuWarna || {}), [dept]: warna };
+  DB.set('settings', st); pratinjauKartu();
+}
+function renderIdCard(){
+  const depts = DB.get('depts', []), boleh = canAccess('idcard','e') ? '' : 'disabled';
+  document.getElementById('idcDept').innerHTML = '<option value="">Tambah semua dari departemen…</option>' + depts.map(d => `<option>${esc(d)}</option>`).join('');
+  document.getElementById('idcJab').checked = DB.get('settings', {}).kartuJabatan !== false;
+  document.getElementById('idcJab').disabled = !!boleh;
+  document.getElementById('idcWarna').innerHTML = depts.map((d,i) => `<label class="d-flex align-items-center gap-2 mb-2"><input type="color" class="form-control form-control-color" value="${warnaDept(d)}" data-i="${i}" ${boleh} onchange="simpanOpsiKartu(DB.get('depts',[])[this.dataset.i], this.value)"><span>${esc(d)}</span></label>`).join('');
+  pratinjauKartu();
 }
 
 function cetakProfil(id){
