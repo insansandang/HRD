@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.2';
+const APP_VER = '2.0.3';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -82,7 +82,7 @@ const SYNC = (function(){
         if (!tertunda.includes(k)) localStorage.setItem(r.key, JSON.stringify(r.value));
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','logs','uiVer']
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','logs','uiVer']
           .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
       cloudSiap = true; localStorage.setItem(PERNAH, '1');
@@ -426,6 +426,13 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 </head>
 <body>
+<div class="modal fade" id="modalPengumuman" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+    <div class="modal-header border-0"><h5 class="modal-title"><i class="bi bi-megaphone-fill me-2"></i>Pengumuman &amp; Informasi</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div>
+    <div class="modal-body" id="pgPopupBody"></div>
+    <div class="modal-footer border-0"><button class="btn btn-outline-secondary btn-sm" onclick="tutupPengumuman(true)">Jangan tampilkan lagi</button><button class="btn btn-success btn-sm" onclick="tutupPengumuman(false)">Tutup</button></div>
+  </div></div>
+</div>
 
 <div id="syncBadge" onclick="SYNC.flush()">💾 Mode Lokal</div>
 
@@ -1082,6 +1089,22 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
     </div>
 
     <!-- 11. PENGATURAN UMUM & TEMA -->
+    <div class="section" id="sec-pengumuman">
+      <div class="panel p-3 mb-3 perm-create">
+        <input type="hidden" id="pgId">
+        <div class="row g-2">
+          <div class="col-md-8"><label class="form-label">Judul</label><input class="form-control" id="pgJudul" maxlength="120"></div>
+          <div class="col-md-4"><label class="form-label">Jenis</label><select class="form-select" id="pgJenis"><option>Pengumuman</option><option>Informasi</option></select></div>
+          <div class="col-12"><label class="form-label">Isi</label><textarea class="form-control" id="pgIsi" rows="4"></textarea></div>
+          <div class="col-6"><label class="form-label">Tampil mulai</label><input type="date" class="form-control" id="pgMulai"></div>
+          <div class="col-6"><label class="form-label">Sampai (boleh kosong)</label><input type="date" class="form-control" id="pgAkhir"></div>
+          <div class="col-12"><label class="form-check"><input type="checkbox" class="form-check-input" id="pgPopup" checked> Tampilkan sebagai pop-up saat karyawan masuk</label></div>
+          <div class="col-12"><button class="btn btn-success btn-sm" onclick="simpanPengumuman()">Simpan</button> <button class="btn btn-outline-secondary btn-sm" onclick="isiFormPengumuman()">Kosongkan</button></div>
+        </div>
+      </div>
+      <div id="pgList"></div>
+    </div>
+
     <div class="section" id="sec-pengaturan">
       <div class="row g-3">
         <div class="col-lg-6">
@@ -1658,6 +1681,7 @@ const MENU_CATALOG = [
   { id:'users', label:'Setting User', icon:'bi-person-gear', group:'Administrasi' },
   { id:'otoritas', label:'Otoritas & Setting Menu', icon:'bi-shield-lock-fill', group:'Administrasi' },
   { id:'logs', label:'Log Aktivitas', icon:'bi-clock-history', group:'Administrasi' },
+  { id:'pengumuman', label:'Pengumuman & Informasi', icon:'bi-megaphone-fill', group:'Utama', render:()=>renderPengumuman() },
   { id:'pengaturan', label:'Pengaturan & Tema', icon:'bi-gear-fill', group:'Administrasi' }
 ];
 
@@ -1726,6 +1750,11 @@ function seedDatabase(){
       }
     });
     if (changed) DB.set('roles', roles);
+  }
+
+  if (Object.values(roles).some(r => !r.pengumuman)) {
+    Object.keys(roles).forEach(n => { if (!roles[n].pengumuman) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].pengumuman = {v:1,c:x,e:x,d:x}; } });
+    DB.set('roles', roles);
   }
 
   if (!DB.get('depts', null)) DB.set('depts', ['HRD & GA','Produksi','Engineering','Accounting & Finance','PPIC','Quality Control','Gudang & Logistik','IT','Security']);
@@ -1985,6 +2014,65 @@ function logout(){
   location.reload();
 }
 
+// ==================== PENGUMUMAN & INFORMASI ====================
+let pgPopupIds = [];
+const pgAktif = x => (!x.mulai || x.mulai <= todayStr()) && (!x.akhir || x.akhir >= todayStr());
+function kartuPengumuman(x){
+  return `<div class="panel p-3 mb-3"><span class="badge ${x.jenis === 'Informasi' ? 'bg-info text-dark' : 'bg-danger'}">${esc(x.jenis)}</span>
+    <h6 class="fw-bold mt-2 mb-1">${esc(x.judul)}</h6><div style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(x.isi)}</div>
+    <div class="small text-muted mt-2">${esc(x.mulai || '')}${x.akhir ? ' s.d. ' + esc(x.akhir) : ''}</div>`;
+}
+function renderPengumuman(){
+  const kelola = canAccess('pengumuman','c') || canAccess('pengumuman','e') || canAccess('pengumuman','d');
+  const list = DB.get('pengumuman', []).filter(x => kelola || pgAktif(x));
+  document.getElementById('pgList').innerHTML = list.map(x => kartuPengumuman(x) + (kelola ? `<div class="mt-2">
+      ${canAccess('pengumuman','e') ? `<button class="btn btn-sm btn-outline-primary" onclick="isiFormPengumuman('${x.id}')">Ubah</button>` : ''}
+      ${canAccess('pengumuman','d') ? `<button class="btn btn-sm btn-outline-danger" onclick="hapusPengumuman('${x.id}')">Hapus</button>` : ''}
+      ${pgAktif(x) ? '' : '<small class="text-muted ms-2">Tidak sedang tayang</small>'}</div>` : '') + '</div>').join('')
+    || '<div class="panel p-4 text-center">Belum ada pengumuman.</div>';
+  if (!document.getElementById('pgId').value && !document.getElementById('pgMulai').value) document.getElementById('pgMulai').value = todayStr();
+}
+function isiFormPengumuman(id){
+  const x = DB.get('pengumuman', []).find(a => a.id === id) || {};
+  [['pgId',x.id],['pgJudul',x.judul],['pgJenis',x.jenis || 'Pengumuman'],['pgIsi',x.isi],['pgMulai',x.id ? x.mulai : todayStr()],['pgAkhir',x.akhir]]
+    .forEach(([el,v]) => document.getElementById(el).value = v || '');
+  document.getElementById('pgPopup').checked = x.id ? !!x.popup : true;
+  document.querySelector('#sec-pengumuman .panel').style.display = canAccess('pengumuman', id ? 'e' : 'c') ? '' : 'none';
+  if (id) document.getElementById('pgJudul').focus();
+}
+function simpanPengumuman(){
+  const v = id => document.getElementById(id).value.trim();
+  if (!canAccess('pengumuman', v('pgId') ? 'e' : 'c')) return;
+  if (!v('pgJudul') || !v('pgIsi')) return toast('⚠️ Judul dan isi wajib diisi.');
+  if (v('pgAkhir') && v('pgAkhir') < v('pgMulai')) return toast('⚠️ Tanggal akhir lebih awal dari tanggal mulai.');
+  const list = DB.get('pengumuman', []);
+  const x = { id: v('pgId') || 'pg' + Date.now(), judul:v('pgJudul'), jenis:v('pgJenis'), isi:v('pgIsi'), mulai:v('pgMulai'), akhir:v('pgAkhir'), popup:document.getElementById('pgPopup').checked };
+  const i = list.findIndex(a => a.id === x.id);
+  if (i < 0) list.unshift(x); else list[i] = x;
+  DB.set('pengumuman', list); addLog('Pengumuman', 'Menyimpan: ' + x.judul);
+  isiFormPengumuman(); renderPengumuman(); toast('✅ Pengumuman disimpan.');
+}
+function hapusPengumuman(id){
+  if (!canAccess('pengumuman','d') || !confirm('Hapus pengumuman ini?')) return;
+  DB.set('pengumuman', DB.get('pengumuman', []).filter(a => a.id !== id));
+  addLog('Pengumuman', 'Menghapus pengumuman'); isiFormPengumuman(); renderPengumuman();
+}
+const pgKunci = () => APP_PREFIX + 'pg_baca_' + currentUser.id;
+function bukaPopupPengumuman(lanjut){
+  const baca = JSON.parse(localStorage.getItem(pgKunci()) || '[]');
+  const list = canAccess('pengumuman','v') ? DB.get('pengumuman', []).filter(x => x.popup && pgAktif(x) && !baca.includes(x.id)) : [];
+  if (!list.length) return lanjut && lanjut();
+  pgPopupIds = list.map(x => x.id);
+  document.getElementById('pgPopupBody').innerHTML = list.map(x => kartuPengumuman(x) + '</div>').join('');
+  const el = document.getElementById('modalPengumuman');
+  if (lanjut) el.addEventListener('hidden.bs.modal', lanjut, { once:true });
+  bootstrap.Modal.getOrCreateInstance(el).show();
+}
+function tutupPengumuman(sembunyikan){
+  if (sembunyikan) localStorage.setItem(pgKunci(), JSON.stringify([...new Set([...JSON.parse(localStorage.getItem(pgKunci()) || '[]'), ...pgPopupIds])]));
+  bootstrap.Modal.getInstance(document.getElementById('modalPengumuman')).hide();
+}
+
 function bootApp(){
   document.getElementById('loginPage').style.display = 'none';
   document.getElementById('appShell').style.display = 'block';
@@ -1998,11 +2086,9 @@ function bootApp(){
   const firstMenu = orderedMenus(currentUser.role).find(m => canAccess(m.id, 'v'));
   if (firstMenu) goPage(firstMenu.id);
 
-  if (pendingCnt > 0){
-    toast(`🔔 Halo <b>${esc(currentUser.nama)}</b>, ada <b>${pendingCnt} pengajuan cuti</b> menunggu persetujuan Anda.`);
-  } else if (currentUser && (currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role))){
-    setTimeout(() => openBestKaryawanPopup(false), 450);
-  }
+  const isKar = currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role);
+  if (pendingCnt > 0) toast(`🔔 Halo <b>${esc(currentUser.nama)}</b>, ada <b>${pendingCnt} pengajuan cuti</b> menunggu persetujuan Anda.`);
+  if (isKar) setTimeout(() => bukaPopupPengumuman(pendingCnt > 0 ? null : () => openBestKaryawanPopup(false)), 450);
 }
 
 function buildSidebar(){
@@ -2054,6 +2140,7 @@ function goPage(pageId){
   if (pageId === 'users') renderUsers();
   if (pageId === 'otoritas') renderOtoritas();
   if (pageId === 'logs') renderLogs();
+  if (pageId === 'pengumuman') isiFormPengumuman();
   if (pageId === 'pengaturan') loadPengaturan();
   if (meta && typeof meta.render === 'function') meta.render();
   applyActionPermissions(pageId);
@@ -3872,7 +3959,7 @@ function simpanGantiPass(){
 
 function backupJSON(){
   const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder'].forEach(k => data[k] = DB.get(k, null));
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman'].forEach(k => data[k] = DB.get(k, null));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
   a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
