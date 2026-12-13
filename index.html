@@ -2921,15 +2921,18 @@ function simpanKartu(btn){
 
 // ==================== PERBESAR FOTO ====================
 document.addEventListener('click', e => {
-  const img = e.target.closest('img'); if (!img) return;
+  const img = e.target.closest('img'); if (!img || img.closest('#fotoBesar')) return;
   const src = img.getAttribute('src');
   if (!src || !DB.get('karyawan', []).some(k => k.foto === src)) return;
   e.preventDefault(); e.stopPropagation();
-  const v = document.createElement('div');
+  const v = document.createElement('div'); v.id = 'fotoBesar';
   v.style.cssText = 'position:fixed;inset:0;z-index:3100;background:rgba(0,0,0,.92);display:flex;cursor:zoom-out';
   const besar = new Image(); besar.src = src;
   besar.style.cssText = 'width:100%;height:100%;object-fit:contain;padding:16px';
-  v.appendChild(besar); v.onclick = () => v.remove();
+  const tutup = document.createElement('button');
+  tutup.type = 'button'; tutup.textContent = '✕ Tutup'; tutup.className = 'btn btn-light';
+  tutup.style.cssText = 'position:absolute;top:calc(env(safe-area-inset-top, 0px) + 16px);right:16px';
+  v.append(besar, tutup); v.onclick = () => v.remove();
   document.body.appendChild(v);
 }, true);
 
