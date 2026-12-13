@@ -2876,15 +2876,63 @@ function svgKartu(a, i){
   </g><rect x="1" y="1" width="538" height="858" rx="35" fill="none" stroke="#cbd5e1" stroke-width="2"/></svg>`;
 }
 function printKartu(list){
-  const w = window.open('', '_blank');
-  if (!w) { toast('⚠️ Izinkan pop-up di browser untuk mencetak.'); return; }
-  w.document.write(`<html><head><title>ID Card (${list.length})</title><style>
-    @page{size:A4;margin:8mm}
-    body{margin:0;display:flex;flex-wrap:wrap;gap:4mm;justify-content:center;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-    .idc{width:54mm;height:86mm;break-inside:avoid}
-  </style></head><body>${list.map(svgKartu).join('')}<script>window.onload=()=>window.print()<\/script></body></html>`);
-  w.document.close();
+  tutupKartu();
+  const v = document.createElement('div'); v.id = 'kartuView';
+  v.innerHTML = `<style>
+    #kartuView{position:fixed;inset:0;z-index:3000;background:#0f172a;overflow:auto;padding:16px;display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-content:flex-start}
+    #kartuView .bar{width:100%;display:flex;gap:8px;justify-content:center}
+    #kartuView .idc{width:min(270px,80vw);height:auto;aspect-ratio:54/86;display:block}
+    @media print{@page{size:A4;margin:8mm}
+      body.cetak-kartu{background:#fff!important}
+      body.cetak-kartu>*:not(#kartuView){display:none!important}
+      #kartuView{position:static;background:none;overflow:visible;padding:0;gap:4mm;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      #kartuView .bar,#kartuView button{display:none!important}
+      #kartuView .idc{width:54mm;height:86mm}
+      #kartuView .kartu{break-inside:avoid}}
+  </style><div class="bar"><button class="btn btn-light" onclick="tutupKartu()">Tutup</button><button class="btn btn-primary" onclick="window.print()">Cetak</button></div>`
+  + list.map((a,i) => `<div class="kartu text-center">${svgKartu(a, i)}<button class="btn btn-sm btn-success mt-2" onclick="simpanKartu(this)" data-nip="${esc(a.nip)}">Simpan / bagikan gambar</button></div>`).join('');
+  document.body.appendChild(v); document.body.classList.add('cetak-kartu');
 }
+function tutupKartu(){
+  document.getElementById('kartuView')?.remove(); document.body.classList.remove('cetak-kartu');
+}
+function simpanKartu(btn){
+  const svg = btn.parentElement.querySelector('svg').cloneNode(true);
+  svg.setAttribute('width', 1080); svg.setAttribute('height', 1720);
+  const gagal = () => toast('⚠️ Gagal menyimpan gambar di perangkat ini. Gunakan screenshot.');
+  const img = new Image();
+  img.onerror = gagal;
+  img.onload = () => setTimeout(() => {
+    const c = document.createElement('canvas'); c.width = 1080; c.height = 1720;
+    c.getContext('2d').drawImage(img, 0, 0);
+    try {
+      c.toBlob(async blob => {
+        const nama = 'IDCard-' + btn.dataset.nip + '.png', file = new File([blob], nama, { type:'image/png' });
+        if (navigator.canShare?.({ files:[file] })) {
+          try { await navigator.share({ files:[file] }); return; } catch(e) { if (e.name === 'AbortError') return; }
+        }
+        const l = document.createElement('a'); l.href = URL.createObjectURL(blob); l.download = nama;
+        document.body.appendChild(l); l.click(); l.remove();
+      });
+    } catch(e) { gagal(); }
+  }, 100);
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+}
+
+// ==================== PERBESAR FOTO ====================
+document.addEventListener('click', e => {
+  const img = e.target.closest('img'); if (!img) return;
+  const src = img.getAttribute('src');
+  if (!src || !DB.get('karyawan', []).some(k => k.foto === src)) return;
+  e.preventDefault(); e.stopPropagation();
+  const v = document.createElement('div');
+  v.style.cssText = 'position:fixed;inset:0;z-index:3100;background:rgba(0,0,0,.92);display:flex;cursor:zoom-out';
+  const besar = new Image(); besar.src = src;
+  besar.style.cssText = 'width:100%;height:100%;object-fit:contain;padding:16px';
+  v.appendChild(besar); v.onclick = () => v.remove();
+  document.body.appendChild(v);
+}, true);
+
 function cetakKartu(id){
   const a = DB.get('karyawan', []).find(x => String(x.id) === String(id));
   if (a) printKartu([a]);
@@ -3902,8 +3950,13 @@ function simpanOtoritas(){
 // ==================== 9. LOGS, EXPORT/IMPORT & PENGATURAN ====================
 function renderLogs(){
   const logs = DB.get('logs', []);
+  const kar = DB.get('karyawan', []), users = DB.get('users', []);
+  const orang = l => {
+    const u = users.find(x => x.username === l.username);
+    return kar.find(k => u && u.karyawanId && String(k.id) === String(u.karyawanId)) || kar.find(k => k.nip === l.username) || kar.find(k => k.nama === l.nama);
+  };
   document.getElementById('tblLogs').innerHTML = logs.length ? logs.map(l =>
-    `<tr><td class="small">${esc(l.waktu)}</td><td><code>${esc(l.username)}</code></td><td>${esc(l.nama)}</td><td><span class="badge-soft info">${esc(l.role)}</span></td><td class="fw-bold">${esc(l.aktivitas)}</td><td class="small">${esc(l.ket)}</td></tr>`
+    `<tr><td class="small">${esc(l.waktu)}</td><td><code>${esc(l.username)}</code></td><td>${(k => `<div class="d-flex align-items-center gap-2">${k && k.foto ? `<img src="${k.foto}" alt="Foto ${esc(l.nama)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;cursor:zoom-in">` : `<i class="bi bi-person-circle fs-2"></i>`}<div><div class="fw-bold">${esc(l.nama)}</div><div class="small text-muted">${esc((k && k.dept) || '-')}</div></div></div>`)(orang(l))}</td><td><span class="badge-soft info">${esc(l.role)}</span></td><td class="fw-bold">${esc(l.aktivitas)}</td><td class="small">${esc(l.ket)}</td></tr>`
   ).join('') : '<tr><td colspan="6" class="text-center text-muted py-4">Belum ada log aktivitas</td></tr>';
 }
 function clearLogs(){ if (confirm('Kosongkan log?')){ DB.set('logs', []); renderLogs(); } }
