@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.4';
+const APP_VER = '2.0.5';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -93,7 +93,7 @@ const SYNC = (function(){
   }
   function mulai(){ initSelesai = true; flush(); }
   window.addEventListener('online', async () => { if (!cloudSiap) { await hydrate(); } flush(); });
-  return { push, flush, hydrate, paint, mulai };
+  return { klien: () => client, push, flush, hydrate, paint, mulai };
 })();
 </script>
 
@@ -431,6 +431,8 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/motion@11.11.17/dist/motion.js"></script>
 <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#2C4A66">
 </head>
 <body>
 <div class="modal fade" id="modalPengumuman" tabindex="-1">
@@ -2084,7 +2086,38 @@ function tutupPengumuman(sembunyikan){
   bootstrap.Modal.getInstance(document.getElementById('modalPengumuman')).hide();
 }
 
+// ==================== NOTIFIKASI PUSH ====================
+const VAPID_PUBLIC = 'BEFPAEgvhTkab81gVZRnXJZAz_Bv_KvLuF2qxAzk8_XcQwnhFzF1ixGNCJUAz5kw9WMQICVqjpVeJ0Ln48T91DY';
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+async function aktifkanNotifikasi(diam){
+  try {
+    if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) throw new Error('Perangkat ini tidak mendukung notifikasi');
+    const izin = diam ? Notification.permission : await Notification.requestPermission();
+    if (izin !== 'granted') { if (!diam) toast('⚠️ Izin notifikasi belum diberikan.'); return; }
+    const reg = await navigator.serviceWorker.ready;
+    const kunci = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
+    const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:kunci }));
+    const json = sub.toJSON();
+    const { error } = await SYNC.klien().from('kv_store').upsert([{ key:'push_' + json.keys.auth, value:{ sub:json, role:currentUser.role, karId:currentUser.karyawanId || null }, updated_at:new Date().toISOString() }], { onConflict:'key' });
+    if (error) throw error;
+    document.getElementById('btnNotif')?.remove();
+    if (!diam) toast('✅ Notifikasi aktif di perangkat ini.');
+  } catch(e) { if (!diam) toast('⚠️ Gagal mengaktifkan notifikasi: ' + esc(e.message)); }
+}
+function siapkanNotifikasi(){
+  if (!('Notification' in window)) return;
+  if (Notification.permission === 'granted') return aktifkanNotifikasi(true);
+  if (document.getElementById('btnNotif')) return;
+  const b = document.createElement('button');
+  b.id = 'btnNotif'; b.type = 'button'; b.className = 'btn btn-warning btn-sm';
+  b.style.cssText = 'position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom,0px));z-index:1040';
+  b.innerHTML = '<i class="bi bi-bell-fill me-1"></i> Aktifkan Notifikasi';
+  b.onclick = () => aktifkanNotifikasi(false);
+  document.body.appendChild(b);
+}
+
 function bootApp(){
+  siapkanNotifikasi();
   document.getElementById('loginPage').style.display = 'none';
   document.getElementById('appShell').style.display = 'block';
   document.getElementById('topName').textContent = currentUser.nama;
