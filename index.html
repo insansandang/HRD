@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.5';
+const APP_VER = '2.0.6';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -2094,19 +2094,18 @@ async function aktifkanNotifikasi(diam){
     if (!('serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window)) throw new Error('Perangkat ini tidak mendukung notifikasi');
     const izin = diam ? Notification.permission : await Notification.requestPermission();
     if (izin !== 'granted') { if (!diam) toast('⚠️ Izin notifikasi belum diberikan.'); return; }
-    const reg = await navigator.serviceWorker.ready;
+    const reg = await Promise.race([navigator.serviceWorker.ready, new Promise((_, gagal) => setTimeout(() => gagal(new Error('sw.js belum terpasang di GitHub')), 8000))]);
     const kunci = Uint8Array.from(atob(VAPID_PUBLIC.replace(/-/g,'+').replace(/_/g,'/')), c => c.charCodeAt(0));
     const sub = (await reg.pushManager.getSubscription()) || (await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey:kunci }));
     const json = sub.toJSON();
     const { error } = await SYNC.klien().from('kv_store').upsert([{ key:'push_' + json.keys.auth, value:{ sub:json, role:currentUser.role, karId:currentUser.karyawanId || null }, updated_at:new Date().toISOString() }], { onConflict:'key' });
     if (error) throw error;
-    document.getElementById('btnNotif')?.remove();
+    const tb = document.getElementById('btnNotif');
+    if (tb) { tb.className = 'btn btn-success btn-sm'; tb.innerHTML = '<i class="bi bi-check-circle-fill me-1"></i> Notifikasi aktif'; setTimeout(() => tb.remove(), 6000); }
     if (!diam) toast('✅ Notifikasi aktif di perangkat ini.');
   } catch(e) { if (!diam) toast('⚠️ Gagal mengaktifkan notifikasi: ' + esc(e.message)); }
 }
 function siapkanNotifikasi(){
-  if (!('Notification' in window)) return;
-  if (Notification.permission === 'granted') return aktifkanNotifikasi(true);
   if (document.getElementById('btnNotif')) return;
   const b = document.createElement('button');
   b.id = 'btnNotif'; b.type = 'button'; b.className = 'btn btn-warning btn-sm';
@@ -2114,6 +2113,7 @@ function siapkanNotifikasi(){
   b.innerHTML = '<i class="bi bi-bell-fill me-1"></i> Aktifkan Notifikasi';
   b.onclick = () => aktifkanNotifikasi(false);
   document.body.appendChild(b);
+  if ('Notification' in window && Notification.permission === 'granted') aktifkanNotifikasi(true);
 }
 
 function bootApp(){
