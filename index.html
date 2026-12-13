@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.6';
+const APP_VER = '2.1.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -82,7 +82,7 @@ const SYNC = (function(){
         if (!tertunda.includes(k)) localStorage.setItem(r.key, JSON.stringify(r.value));
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','logs','uiVer']
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
           .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
       cloudSiap = true; localStorage.setItem(PERNAH, '1');
@@ -674,6 +674,41 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
       </div>
     </div>
 
+    <!-- 2C. SLIP GAJI SAYA (ESS KARYAWAN — HANYA YANG SUDAH DIOTORISASI) -->
+    <div class="section" id="sec-slipsaya">
+      <div class="row g-3 mb-3" id="slipSayaCards"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h6><i class="bi bi-receipt-cutoff me-1 text-success"></i> Slip Gaji Saya (Terotorisasi)</h6>
+          <div class="d-flex gap-2 align-items-center">
+            <select class="form-select form-select-sm" style="width:auto" id="slipSayaTahun" onchange="renderSlipSaya()"></select>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="alert alert-success py-2 small mb-3">
+            <i class="bi bi-shield-check me-1"></i> Hanya slip gaji yang telah <b>diotorisasi / dirilis oleh Bagian Payroll</b> yang tampil pada halaman ini. Klik tombol <b>Lihat &amp; Cetak Slip</b> untuk mengunduh/mencetak rincian resmi.
+          </div>
+          <div class="table-responsive">
+            <table class="table">
+              <thead>
+                <tr>
+                  <th>Periode Gaji</th>
+                  <th>Kelompok Payroll</th>
+                  <th>Hari Hadir</th>
+                  <th class="text-end">Total Pendapatan</th>
+                  <th class="text-end">Total Potongan</th>
+                  <th class="text-end">Gaji Bersih (THP)</th>
+                  <th>Status Otorisasi</th>
+                  <th class="text-end">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="tblSlipSaya"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- 2B. DASBOR KINERJA KARYAWAN (ADMIN & KARYAWAN) -->
     <div class="section" id="sec-kinerja">
       <div class="row g-3 mb-3" id="kinerjaHighlights"></div>
@@ -1005,6 +1040,12 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
         </div>
       </div>
     </div>
+
+    <!-- 7B. PAYROLL JABATAN (STRUKTURAL / STAFF / ATASAN) -->
+    <div class="section" id="sec-payroll_jabatan"></div>
+
+    <!-- 7C. PAYROLL OPERATOR (PRODUKSI / HARIAN) -->
+    <div class="section" id="sec-payroll_operator"></div>
 
     <!-- 8. SETTING USER -->
     <div class="section" id="sec-users">
@@ -1627,6 +1668,92 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
   </div>
 </div>
 
+<!-- ==================== MODAL MASTER KOMPONEN GAJI ==================== -->
+<div class="modal fade" id="modalPayrollMaster" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="pmModalTitle">Setting Komponen Gaji Karyawan</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" id="pmKarId">
+        <input type="hidden" id="pmGroup">
+        <div class="p-3 rounded-4 bg-white border mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <div class="fw-bold fs-6" id="pmEmpName">-</div>
+            <div class="small text-muted" id="pmEmpMeta">-</div>
+          </div>
+          <span class="badge bg-primary" id="pmGroupBadge">-</span>
+        </div>
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label" id="lblPmGapok">Gaji Pokok Bulanan (Rp)</label><input type="number" class="form-control" id="pmGapok" min="0" step="1000"></div>
+          <div class="col-md-6"><label class="form-label" id="lblPmTunjJab">Tunjangan Jabatan / Premi Hadir (Rp)</label><input type="number" class="form-control" id="pmTunjJab" min="0" step="1000"></div>
+          <div class="col-md-6"><label class="form-label">Tunjangan Makan &amp; Transport / Shift (Rp)</label><input type="number" class="form-control" id="pmTunjTetap" min="0" step="1000"></div>
+          <div class="col-md-6"><label class="form-label">Tarif Lembur per Jam (Rp)</label><input type="number" class="form-control" id="pmTarifLembur" min="0" step="500"></div>
+          <div class="col-md-4"><label class="form-label">Potongan BPJS Kes (Rp)</label><input type="number" class="form-control" id="pmBpjsKes" min="0" step="500"></div>
+          <div class="col-md-4"><label class="form-label">Potongan BPJS TK (Rp)</label><input type="number" class="form-control" id="pmBpjsTk" min="0" step="500"></div>
+          <div class="col-md-4"><label class="form-label">Potongan Tetap Lain / Koperasi (Rp)</label><input type="number" class="form-control" id="pmPotTetap" min="0" step="1000"></div>
+          <div class="col-12"><label class="form-label">Catatan Komponen Upah</label><input type="text" class="form-control" id="pmCatatan" placeholder="cth: Golongan III / Upah UMK 2026"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+        <button class="btn btn-primary-c" onclick="simpanPayrollMaster()"><i class="bi bi-save me-1"></i> Simpan Komponen Gaji</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL KOREKSI SLIP GAJI PERIODE ==================== -->
+<div class="modal fade" id="modalPayrollEditRun" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">Koreksi Rincian Gaji Periode</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" id="prRunId">
+        <div class="p-2 px-3 rounded-3 bg-white border mb-3 small" id="prEditHeader">-</div>
+        <div class="row g-2 mb-3">
+          <div class="col-4"><label class="form-label">Hari Hadir</label><input type="number" class="form-control" id="prHadir" min="0" max="31" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-4"><label class="form-label">Hari Alpa / Mangkir</label><input type="number" class="form-control" id="prAlpa" min="0" max="31" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-4"><label class="form-label">Total Jam Lembur</label><input type="number" class="form-control" id="prJamLembur" min="0" step="0.5" oninput="hitungPreviewEditRun()"></div>
+        </div>
+        <div class="row g-2 mb-3">
+          <div class="col-md-4"><label class="form-label">Gaji Pokok (Rp)</label><input type="number" class="form-control" id="prGapok" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label" id="lblPrTunjJab">Tunj. Jabatan / Premi (Rp)</label><input type="number" class="form-control" id="prTunjJab" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Tunj. Makan/Transport/Shift (Rp)</label><input type="number" class="form-control" id="prTunjTetap" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Upah Lembur (Rp)</label><input type="number" class="form-control" id="prUpahLembur" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Bonus / Insentif Tambahan (Rp)</label><input type="number" class="form-control" id="prBonus" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Potongan Absensi / Telat (Rp)</label><input type="number" class="form-control" id="prPotAbsen" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Potongan BPJS Kes &amp; TK (Rp)</label><input type="number" class="form-control" id="prPotBpjs" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Potongan PPh 21 (Rp)</label><input type="number" class="form-control" id="prPotPph" oninput="hitungPreviewEditRun()"></div>
+          <div class="col-md-4"><label class="form-label">Potongan Kasbon / Koperasi (Rp)</label><input type="number" class="form-control" id="prPotLain" oninput="hitungPreviewEditRun()"></div>
+        </div>
+        <div class="mb-2"><label class="form-label">Catatan Slip Gaji</label><input type="text" class="form-control" id="prCatatan"></div>
+        <div class="alert alert-info py-2 mb-0 d-flex justify-content-between align-items-center fw-bold">
+          <span>Estimasi Take Home Pay (Gaji Bersih):</span>
+          <span class="fs-5 text-primary" id="prNetPreview">Rp 0</span>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+        <button class="btn btn-primary-c" onclick="simpanEditRun()"><i class="bi bi-save me-1"></i> Simpan Perubahan Slip</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL PREVIEW & CETAK SLIP GAJI ==================== -->
+<div class="modal fade" id="modalSlipGajiView" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-receipt me-1"></i> Rincian Slip Gaji Karyawan</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="slipGajiModalBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+        <button class="btn btn-primary-c" onclick="printSlipGaji()"><i class="bi bi-printer me-1"></i> Cetak / Simpan PDF Slip Gaji</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== MODAL GANTI PASSWORD ==================== -->
 <div class="modal fade" id="modalGantiPass" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered">
@@ -1702,12 +1829,15 @@ const MENU_CATALOG = [
   { id:'dashboard', label:'Dashboard', icon:'bi-speedometer2', group:'Utama' },
   { id:'karyawan', label:'Profil Karyawan', icon:'bi-people-fill', group:'Kepegawaian' },
   { id:'profilsaya', label:'Profil & Info Saya (ESS)', icon:'bi-person-badge', group:'Layanan Saya' },
+  { id:'slipsaya', label:'Slip Gaji Saya', icon:'bi-receipt-cutoff', group:'Layanan Saya' },
   { id:'cutisaya', label:'Pengajuan & Approval Cuti', icon:'bi-calendar-plus-fill', group:'Layanan Saya' },
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
   { id:'idcard', label:'Cetak ID Card', icon:'bi-person-vcard', group:'Kepegawaian', render:()=>renderIdCard() },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
+  { id:'payroll_jabatan', label:'Payroll Karyawan Jabatan', icon:'bi-cash-stack', group:'Payroll & Penggajian' },
+  { id:'payroll_operator', label:'Payroll Operator', icon:'bi-wallet2', group:'Payroll & Penggajian' },
   { id:'master', label:'Departemen, Bagian & Jabatan', icon:'bi-diagram-3-fill', group:'Administrasi' },
   { id:'users', label:'Setting User', icon:'bi-person-gear', group:'Administrasi' },
   { id:'otoritas', label:'Otoritas & Setting Menu', icon:'bi-shield-lock-fill', group:'Administrasi' },
@@ -1718,39 +1848,51 @@ const MENU_CATALOG = [
 
 const DEFAULT_ROLES = {
   'Super Admin': {
-    dashboard:{v:1,c:1,e:1,d:1}, profilsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:1,e:1,d:1},
+    dashboard:{v:1,c:1,e:1,d:1}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:1,e:1,d:1},
     karyawan:{v:1,c:1,e:1,d:1}, absensi:{v:1,c:1,e:1,d:1}, cuti:{v:1,c:1,e:1,d:1},
-    karir:{v:1,c:1,e:1,d:1}, master:{v:1,c:1,e:1,d:1},
+    karir:{v:1,c:1,e:1,d:1}, payroll_jabatan:{v:1,c:1,e:1,d:1}, payroll_operator:{v:1,c:1,e:1,d:1}, master:{v:1,c:1,e:1,d:1},
     users:{v:1,c:1,e:1,d:1}, otoritas:{v:1,c:1,e:1,d:1}, logs:{v:1,c:1,e:1,d:1}, pengaturan:{v:1,c:1,e:1,d:1}
   },
   'Admin HRD': {
-    dashboard:{v:1,c:1,e:1,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:1,e:1,d:0},
+    dashboard:{v:1,c:1,e:1,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:1,e:1,d:0},
     karyawan:{v:1,c:1,e:1,d:0}, absensi:{v:1,c:1,e:1,d:1}, cuti:{v:1,c:1,e:1,d:1},
-    karir:{v:1,c:1,e:1,d:0}, master:{v:1,c:1,e:1,d:0},
+    karir:{v:1,c:1,e:1,d:0}, payroll_jabatan:{v:0,c:0,e:0,d:0}, payroll_operator:{v:0,c:0,e:0,d:0}, master:{v:1,c:1,e:1,d:0},
     users:{v:1,c:1,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:1,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   },
+  'Payroll Jabatan': {
+    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:0,c:0,e:0,d:0},
+    karyawan:{v:0,c:0,e:0,d:0}, absensi:{v:1,c:0,e:0,d:0}, cuti:{v:0,c:0,e:0,d:0},
+    karir:{v:0,c:0,e:0,d:0}, payroll_jabatan:{v:1,c:1,e:1,d:1}, payroll_operator:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
+    users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
+  },
+  'Payroll Operator': {
+    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:0,c:0,e:0,d:0},
+    karyawan:{v:0,c:0,e:0,d:0}, absensi:{v:1,c:0,e:0,d:0}, cuti:{v:0,c:0,e:0,d:0},
+    karir:{v:0,c:0,e:0,d:0}, payroll_jabatan:{v:0,c:0,e:0,d:0}, payroll_operator:{v:1,c:1,e:1,d:1}, master:{v:0,c:0,e:0,d:0},
+    users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
+  },
   'Kepala Seksi': {
-    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:1,d:0}, kinerja:{v:1,c:0,e:0,d:0},
+    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, slipsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:1,d:0}, kinerja:{v:1,c:0,e:0,d:0},
     karyawan:{v:0,c:0,e:0,d:0}, absensi:{v:0,c:0,e:0,d:0}, cuti:{v:0,c:0,e:0,d:0},
-    karir:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
+    karir:{v:0,c:0,e:0,d:0}, payroll_jabatan:{v:0,c:0,e:0,d:0}, payroll_operator:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   },
   'Kepala Bagian': {
-    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:1,d:0}, kinerja:{v:1,c:0,e:0,d:0},
+    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, slipsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:1,d:0}, kinerja:{v:1,c:0,e:0,d:0},
     karyawan:{v:0,c:0,e:0,d:0}, absensi:{v:0,c:0,e:0,d:0}, cuti:{v:0,c:0,e:0,d:0},
-    karir:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
+    karir:{v:0,c:0,e:0,d:0}, payroll_jabatan:{v:0,c:0,e:0,d:0}, payroll_operator:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   },
   'Viewer / Manajemen': {
-    dashboard:{v:1,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
+    dashboard:{v:1,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
     karyawan:{v:1,c:0,e:0,d:0}, absensi:{v:1,c:0,e:0,d:0}, cuti:{v:1,c:0,e:0,d:0},
-    karir:{v:1,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
+    karir:{v:1,c:0,e:0,d:0}, payroll_jabatan:{v:1,c:0,e:0,d:0}, payroll_operator:{v:1,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   },
   'Karyawan': {
-    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
+    dashboard:{v:0,c:0,e:0,d:0}, profilsaya:{v:1,c:0,e:0,d:0}, slipsaya:{v:1,c:0,e:0,d:0}, cutisaya:{v:1,c:1,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
     karyawan:{v:0,c:0,e:0,d:0}, absensi:{v:0,c:0,e:0,d:0}, cuti:{v:0,c:0,e:0,d:0},
-    karir:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
+    karir:{v:0,c:0,e:0,d:0}, payroll_jabatan:{v:0,c:0,e:0,d:0}, payroll_operator:{v:0,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   }
 };
@@ -1791,6 +1933,18 @@ function seedDatabase(){
     Object.keys(roles).forEach(n => { if (!roles[n].pengumuman) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].pengumuman = {v:1,c:x,e:x,d:x}; } });
     DB.set('roles', roles);
   }
+  if (!roles['Payroll Jabatan'] || !roles['Payroll Operator'] || Object.values(roles).some(r => !r.slipsaya || !r.payroll_jabatan || !r.payroll_operator)) {
+    if (!roles['Payroll Jabatan']) roles['Payroll Jabatan'] = DEFAULT_ROLES['Payroll Jabatan'];
+    if (!roles['Payroll Operator']) roles['Payroll Operator'] = DEFAULT_ROLES['Payroll Operator'];
+    Object.keys(roles).forEach(n => {
+      const isEss = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(n);
+      if (!roles[n].slipsaya) roles[n].slipsaya = { v: isEss ? 1 : 0, c:0, e:0, d:0 };
+      if (!roles[n].payroll_jabatan) roles[n].payroll_jabatan = n === 'Super Admin' ? {v:1,c:1,e:1,d:1} : (n === 'Viewer / Manajemen' ? {v:1,c:0,e:0,d:0} : {v:0,c:0,e:0,d:0});
+      if (!roles[n].payroll_operator) roles[n].payroll_operator = n === 'Super Admin' ? {v:1,c:1,e:1,d:1} : (n === 'Viewer / Manajemen' ? {v:1,c:0,e:0,d:0} : {v:0,c:0,e:0,d:0});
+      if (!roles[n].pengumuman) roles[n].pengumuman = {v:1,c:0,e:0,d:0};
+    });
+    DB.set('roles', roles);
+  }
 
   if (!DB.get('depts', null)) DB.set('depts', ['HRD & GA','Produksi','Engineering','Accounting & Finance','PPIC','Quality Control','Gudang & Logistik','IT','Security']);
   if (!DB.get('bagians', null)) DB.set('bagians', [
@@ -1815,14 +1969,29 @@ function seedDatabase(){
   if (!DB.get('karir', null)) DB.set('karir', []);
   if (!DB.get('logs', null)) DB.set('logs', []);
   if (!DB.get('kinerja', null)) DB.set('kinerja', []);
+  if (!DB.get('payroll_master', null)) DB.set('payroll_master', {});
+  if (!DB.get('payroll_runs', null)) DB.set('payroll_runs', []);
 
   let users = DB.get('users', []);
   if (!users.length){
     users = [
       { id:1, username:'superadmin', password:'password123', nama:'Super Administrator', role:'Super Admin', type:'admin', active:1, lastLogin:null },
-      { id:2, username:'hrd', password:'password123', nama:'Staff HRD', role:'Admin HRD', type:'admin', active:1, lastLogin:null }
+      { id:2, username:'hrd', password:'password123', nama:'Staff HRD', role:'Admin HRD', type:'admin', active:1, lastLogin:null },
+      { id:3, username:'payroll_jabatan', password:'password123', nama:'Admin Payroll Jabatan', role:'Payroll Jabatan', type:'admin', active:1, lastLogin:null },
+      { id:4, username:'payroll_operator', password:'password123', nama:'Admin Payroll Operator', role:'Payroll Operator', type:'admin', active:1, lastLogin:null }
     ];
     DB.set('users', users);
+  } else {
+    let uAdded = false;
+    if (!users.some(u => u.username === 'payroll_jabatan')) {
+      users.push({ id:3, username:'payroll_jabatan', password:'password123', nama:'Admin Payroll Jabatan', role:'Payroll Jabatan', type:'admin', active:1, lastLogin:null });
+      uAdded = true;
+    }
+    if (!users.some(u => u.username === 'payroll_operator')) {
+      users.push({ id:4, username:'payroll_operator', password:'password123', nama:'Admin Payroll Operator', role:'Payroll Operator', type:'admin', active:1, lastLogin:null });
+      uAdded = true;
+    }
+    if (uAdded) DB.set('users', users);
   }
   if (DB.get('karyawan', null) === null){
     DB.set('karyawan', [
@@ -1947,7 +2116,7 @@ function getRolePerms(roleName){
 }
 function canAccess(menuId, action = 'v'){
   if (!currentUser) return false;
-  if (currentUser.role === 'Super Admin') return !['profilsaya','cutisaya'].includes(menuId);
+  if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya'].includes(menuId);
   const perms = getRolePerms(currentUser.role);
   return !!(perms[menuId] && perms[menuId][action]);
 }
@@ -2193,8 +2362,11 @@ function goPage(pageId){
 
   if (pageId === 'dashboard') renderDashboard();
   if (pageId === 'profilsaya') renderProfilSaya();
+  if (pageId === 'slipsaya') renderSlipSaya();
   if (pageId === 'cutisaya') renderCutiSayaPage();
   if (pageId === 'kinerja') renderKinerja();
+  if (pageId === 'payroll_jabatan') renderPayrollSection('jabatan');
+  if (pageId === 'payroll_operator') renderPayrollSection('operator');
   if (pageId === 'karyawan') renderKaryawan();
   if (pageId === 'absensi') initAbsensiPage();
   if (pageId === 'cuti') renderCutiPage();
@@ -3861,7 +4033,7 @@ function renderOtoritas(){
 
   document.getElementById('listRoles').innerHTML = roleNames.map(r => {
     const active = r === selectedRoleEdit;
-    const isProtected = ['Super Admin','Admin HRD','Kepala Seksi','Kepala Bagian','Karyawan'].includes(r);
+    const isProtected = ['Super Admin','Admin HRD','Payroll Jabatan','Payroll Operator','Kepala Seksi','Kepala Bagian','Karyawan'].includes(r);
     return `<div class="list-group-item d-flex justify-content-between align-items-center ${active ? 'active' : ''}" style="cursor:pointer" onclick="pilihRoleOtoritas('${esc(r)}')">
       <span class="fw-bold">${esc(r)}</span>
       ${!isProtected ? `<button class="btn btn-sm btn-outline-danger py-0 px-2" onclick="event.stopPropagation();hapusRole('${esc(r)}')"><i class="bi bi-x"></i></button>` : '<span class="badge bg-secondary">Sistem</span>'}
@@ -4158,7 +4330,7 @@ function simpanGantiPass(){
 
 function backupJSON(){
   const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman'].forEach(k => data[k] = DB.get(k, null));
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
   a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
@@ -4507,6 +4679,626 @@ function openBestKaryawanPopup(manual){
   }).join('');
 
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBestKaryawan')).show();
+}
+
+// ==================== 11. PAYROLL TERPISAH (JABATAN VS OPERATOR) & SLIP GAJI ESS ====================
+const rp = n => 'Rp ' + Math.round(+n || 0).toLocaleString('id-ID');
+
+function isOperatorEmp(a){
+  const jab = String(a?.jabatan || '').toLowerCase().trim();
+  const st = String(a?.statusKar || '').toLowerCase().trim();
+  return jab.includes('operator') || st.includes('harian');
+}
+
+function getPayrollEmployeesByGroup(group){
+  return DB.get('karyawan', []).filter(a => {
+    if (a.status !== 'aktif') return false;
+    return group === 'operator' ? isOperatorEmp(a) : !isOperatorEmp(a);
+  }).sort((a,b) => (a.nama||'').localeCompare(b.nama||''));
+}
+
+function formatPeriodeLabel(ym){
+  if (!ym || !ym.includes('-')) return ym || '-';
+  const [y, m] = ym.split('-');
+  return `${BULAN[Math.max(0, (+m || 1) - 1)]} ${y}`;
+}
+
+function renderPayrollSection(group){
+  const menuId = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+  const container = document.getElementById('sec-' + menuId);
+  if (!container) return;
+
+  const isOp = group === 'operator';
+  const title = isOp ? 'Payroll Operator (Produksi / Harian)' : 'Payroll Karyawan Berjabatan (Struktural / Staff)';
+  const subtitle = isOp
+    ? 'Khusus karyawan posisi Operator & Harian Lepas (terisolasi dari data gaji struktural).'
+    : 'Khusus karyawan pemegang Jabatan (Direktur, Kabag, Manager, Kasi, Supervisor, Leader, Staff, Admin, Security).';
+
+  const curPeriode = container.dataset.periode || todayStr().slice(0, 7);
+  container.dataset.periode = curPeriode;
+
+  const emps = getPayrollEmployeesByGroup(group);
+  const runs = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === curPeriode);
+  const masterMap = DB.get('payroll_master', {});
+
+  const totalNet = runs.reduce((s, r) => s + (+r.gajiBersih || 0), 0);
+  const totalAuth = runs.filter(r => r.authorized).length;
+  const totalDraft = runs.filter(r => !r.authorized).length;
+
+  const canC = canAccess(menuId, 'c'), canE = canAccess(menuId, 'e'), canD = canAccess(menuId, 'd');
+
+  container.innerHTML = `
+    <div class="alert alert-light border d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 rounded-4">
+      <div>
+        <span class="badge ${isOp ? 'bg-warning text-dark' : 'bg-primary'} me-2">${isOp ? 'BAGIAN OPERATOR' : 'BAGIAN JABATAN'}</span>
+        <b>${title}</b>
+        <div class="small text-muted mt-1">${subtitle}</div>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <label class="small fw-bold mb-0">Periode:</label>
+        <input type="month" class="form-control form-control-sm" style="width:165px" value="${curPeriode}" onchange="ubahPeriodePayroll('${group}', this.value)">
+      </div>
+    </div>
+
+    <div class="row g-3 mb-3">
+      <div class="col-6 col-md-3"><div class="stat-card"><div class="ico"><i class="bi bi-people-fill"></i></div><div><div class="lbl">Karyawan ${isOp ? 'Operator' : 'Jabatan'}</div><div class="val">${emps.length}</div><div class="sub">Karyawan aktif kelompok ini</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c2"><div class="ico"><i class="bi bi-cash-coin"></i></div><div><div class="lbl">Total THP (${formatPeriodeLabel(curPeriode)})</div><div class="val" style="font-size:17px">${rp(totalNet)}</div><div class="sub">${runs.length} slip diproses</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c3"><div class="ico"><i class="bi bi-shield-check"></i></div><div><div class="lbl">Terotorisasi ke Karyawan</div><div class="val">${totalAuth}</div><div class="sub">Sudah tampil di ESS karyawan</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c4"><div class="ico"><i class="bi bi-hourglass-split"></i></div><div><div class="lbl">Draft / Belum Rilis</div><div class="val">${totalDraft}</div><div class="sub">Menunggu otorisasi payroll</div></div></div></div>
+    </div>
+
+    <ul class="nav form-tabs mb-3">
+      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabPrRun_${group}" type="button"><i class="bi bi-calculator me-1"></i> Proses &amp; Otorisasi Gaji (${formatPeriodeLabel(curPeriode)})</button></li>
+      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrMaster_${group}" type="button"><i class="bi bi-sliders me-1"></i> Master Komponen Upah (${emps.length})</button></li>
+    </ul>
+
+    <div class="tab-content">
+      <div class="tab-pane fade show active" id="tabPrRun_${group}">
+        <div class="panel">
+          <div class="panel-head">
+            <h6><i class="bi bi-receipt-cutoff me-1"></i> Daftar Gaji &amp; Status Otorisasi Slip — ${formatPeriodeLabel(curPeriode)}</h6>
+            <div class="d-flex gap-2 flex-wrap">
+              ${canC ? `<button class="btn btn-sm btn-primary-c" onclick="generatePayrollPeriode('${group}')"><i class="bi bi-cpu me-1"></i> Generate / Hitung Ulang dari Absensi</button>` : ''}
+              ${(canE && totalDraft > 0) ? `<button class="btn btn-sm btn-success" onclick="otorisasiSemuaPayroll('${group}')"><i class="bi bi-shield-check me-1"></i> Otorisasi Semua ke Karyawan (${totalDraft})</button>` : ''}
+              <button class="btn btn-sm btn-outline-primary" onclick="exportPayrollXLS('${group}')"><i class="bi bi-file-excel me-1"></i> Export Excel</button>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="table-responsive">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>NIP / Nama</th>
+                    <th>Dept &amp; Jabatan</th>
+                    <th class="text-center">Hadir / Alpa</th>
+                    <th class="text-end">Gaji Pokok</th>
+                    <th class="text-end">${isOp ? 'Premi &amp; Shift' : 'Tunj. Jabatan &amp; Tetap'}</th>
+                    <th class="text-end">Lembur &amp; Bonus</th>
+                    <th class="text-end">Total Potongan</th>
+                    <th class="text-end">Gaji Bersih (THP)</th>
+                    <th>Otorisasi Karyawan</th>
+                    <th class="text-end">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${runs.length ? runs.map(r => {
+                    const tunjTotal = (+r.tunjJab || 0) + (+r.tunjTetap || 0);
+                    const ekstraTotal = (+r.upahLembur || 0) + (+r.bonus || 0);
+                    const potTotal = (+r.potAbsen || 0) + (+r.potBpjs || 0) + (+r.potPph || 0) + (+r.potLain || 0);
+                    return `<tr>
+                      <td><div class="fw-bold">${esc(r.nama)}</div><div class="small text-muted">NIP: <code>${esc(r.nip)}</code></div></td>
+                      <td><div class="fw-semibold">${esc(r.jabatan || '-')}</div><div class="small text-muted">${esc(r.dept || '-')}${r.bagian ? ' · ' + esc(r.bagian) : ''}</div></td>
+                      <td class="text-center"><span class="badge bg-light text-dark border">${r.hadir} hr</span>${r.alpa > 0 ? ` <span class="badge bg-danger">${r.alpa} alpa</span>` : ''}</td>
+                      <td class="text-end">${rp(r.gapok)}</td>
+                      <td class="text-end">${rp(tunjTotal)}</td>
+                      <td class="text-end text-success">${rp(ekstraTotal)}</td>
+                      <td class="text-end text-danger">-${rp(potTotal)}</td>
+                      <td class="text-end fw-extrabold text-primary">${rp(r.gajiBersih)}</td>
+                      <td>
+                        ${r.authorized
+                          ? `<span class="badge-soft active"><i class="bi bi-check-circle-fill me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted mt-1">Oleh ${esc(r.authorizedBy || '-')} (${tglID(r.authorizedAt)})</div>`
+                          : `<span class="badge-soft pending"><i class="bi bi-lock-fill me-1"></i>Belum Rilis (Draft)</span>`}
+                      </td>
+                      <td class="text-end text-nowrap">
+                        <button class="btn btn-sm btn-outline-secondary" onclick="lihatSlipGajiModal('${r.id}')" title="Lihat Slip"><i class="bi bi-eye"></i></button>
+                        ${(canE && !r.authorized) ? `<button class="btn btn-sm btn-outline-primary" onclick="openEditRunModal('${r.id}')" title="Koreksi Nominal"><i class="bi bi-pencil"></i></button>` : ''}
+                        ${canE ? (r.authorized
+                          ? `<button class="btn btn-sm btn-outline-warning" onclick="toggleOtorisasiSlip('${r.id}', false)" title="Tarik Kembali Otorisasi"><i class="bi bi-arrow-counterclockwise"></i></button>`
+                          : `<button class="btn btn-sm btn-success" onclick="toggleOtorisasiSlip('${r.id}', true)" title="Otorisasi & Tampilkan ke Karyawan"><i class="bi bi-shield-check"></i> Rilis</button>`) : ''}
+                        ${(canD && !r.authorized) ? `<button class="btn btn-sm btn-outline-danger" onclick="hapusPayrollRun('${r.id}')" title="Hapus"><i class="bi bi-trash"></i></button>` : ''}
+                      </td>
+                    </tr>`;
+                  }).join('') : `<tr><td colspan="10" class="text-center text-muted py-4">Belum ada data penggajian periode <b>${formatPeriodeLabel(curPeriode)}</b>. Atur komponen upah di tab sebelah lalu klik <b>Generate / Hitung Ulang dari Absensi</b>.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-pane fade" id="tabPrMaster_${group}">
+        <div class="panel">
+          <div class="panel-head">
+            <h6><i class="bi bi-gear-wide-connected me-1"></i> Pengaturan Tarif &amp; Komponen Gaji Dasar (${isOp ? 'Operator' : 'Karyawan Berjabatan'})</h6>
+          </div>
+          <div class="panel-body">
+            <div class="table-responsive">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>NIP / Nama</th>
+                    <th>Dept &amp; Jabatan</th>
+                    <th class="text-end">Gaji Pokok</th>
+                    <th class="text-end">${isOp ? 'Premi Hadir' : 'Tunj. Jabatan'}</th>
+                    <th class="text-end">Tunj. Tetap/Shift</th>
+                    <th class="text-end">Tarif Lembur/Jam</th>
+                    <th class="text-end">Pot. BPJS &amp; Tetap</th>
+                    <th class="text-end">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${emps.length ? emps.map(a => {
+                    const m = masterMap[a.id] || getDefaultMasterUpah(a, group);
+                    const totPot = (+m.bpjsKes || 0) + (+m.bpjsTk || 0) + (+m.potTetap || 0);
+                    return `<tr>
+                      <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIP: <code>${esc(a.nip)}</code></div></td>
+                      <td><div class="fw-semibold">${esc(a.jabatan || '-')}</div><div class="small text-muted">${esc(a.dept || '-')}${a.bagian ? ' · ' + esc(a.bagian) : ''}</div></td>
+                      <td class="text-end fw-semibold">${rp(m.gapok)}</td>
+                      <td class="text-end">${rp(m.tunjJab)}</td>
+                      <td class="text-end">${rp(m.tunjTetap)}</td>
+                      <td class="text-end">${rp(m.tarifLembur)}</td>
+                      <td class="text-end text-danger">${rp(totPot)}</td>
+                      <td class="text-end">
+                        ${canE ? `<button class="btn btn-sm btn-outline-primary" onclick="openPayrollMasterModal(${a.id}, '${group}')"><i class="bi bi-sliders me-1"></i> Atur Upah</button>` : '-'}
+                      </td>
+                    </tr>`;
+                  }).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">Tidak ada karyawan aktif pada kelompok ${isOp ? 'Operator' : 'Jabatan'}.</td></tr>`}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function getDefaultMasterUpah(a, group){
+  if (group === 'operator'){
+    return { gapok: 3750000, tunjJab: 250000, tunjTetap: 300000, tarifLembur: 22000, bpjsKes: 37500, bpjsTk: 112500, potTetap: 0, catatan: 'Standar Upah Operator' };
+  }
+  return { gapok: 5500000, tunjJab: 1250000, tunjTetap: 500000, tarifLembur: 0, bpjsKes: 55000, bpjsTk: 165000, potTetap: 0, catatan: 'Standar Upah Struktural' };
+}
+
+function ubahPeriodePayroll(group, val){
+  const menuId = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+  const container = document.getElementById('sec-' + menuId);
+  if (container && val) container.dataset.periode = val;
+  renderPayrollSection(group);
+}
+
+function openPayrollMasterModal(karId, group){
+  const a = DB.get('karyawan', []).find(x => String(x.id) === String(karId));
+  if (!a) return;
+  const masterMap = DB.get('payroll_master', {});
+  const m = masterMap[a.id] || getDefaultMasterUpah(a, group);
+  const isOp = group === 'operator';
+
+  document.getElementById('pmKarId').value = a.id;
+  document.getElementById('pmGroup').value = group;
+  document.getElementById('pmModalTitle').textContent = isOp ? 'Komponen Upah Operator' : 'Komponen Gaji Karyawan Jabatan';
+  document.getElementById('pmEmpName').textContent = `${a.nama} (${a.nip})`;
+  document.getElementById('pmEmpMeta').textContent = `${a.jabatan || '-'} • ${a.dept || '-'}${a.bagian ? ' · ' + a.bagian : ''}`;
+  document.getElementById('pmGroupBadge').textContent = isOp ? 'KELOMPOK OPERATOR' : 'KELOMPOK JABATAN';
+  document.getElementById('lblPmTunjJab').textContent = isOp ? 'Premi Kehadiran Penuh (Rp)' : 'Tunjangan Jabatan (Rp)';
+
+  document.getElementById('pmGapok').value = m.gapok ?? 0;
+  document.getElementById('pmTunjJab').value = m.tunjJab ?? 0;
+  document.getElementById('pmTunjTetap').value = m.tunjTetap ?? 0;
+  document.getElementById('pmTarifLembur').value = m.tarifLembur ?? 0;
+  document.getElementById('pmBpjsKes').value = m.bpjsKes ?? 0;
+  document.getElementById('pmBpjsTk').value = m.bpjsTk ?? 0;
+  document.getElementById('pmPotTetap').value = m.potTetap ?? 0;
+  document.getElementById('pmCatatan').value = m.catatan || '';
+
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPayrollMaster')).show();
+}
+
+function simpanPayrollMaster(){
+  const karId = document.getElementById('pmKarId').value;
+  const group = document.getElementById('pmGroup').value;
+  const a = DB.get('karyawan', []).find(x => String(x.id) === String(karId));
+  const masterMap = DB.get('payroll_master', {});
+  masterMap[karId] = {
+    gapok: +document.getElementById('pmGapok').value || 0,
+    tunjJab: +document.getElementById('pmTunjJab').value || 0,
+    tunjTetap: +document.getElementById('pmTunjTetap').value || 0,
+    tarifLembur: +document.getElementById('pmTarifLembur').value || 0,
+    bpjsKes: +document.getElementById('pmBpjsKes').value || 0,
+    bpjsTk: +document.getElementById('pmBpjsTk').value || 0,
+    potTetap: +document.getElementById('pmPotTetap').value || 0,
+    catatan: document.getElementById('pmCatatan').value.trim()
+  };
+  DB.set('payroll_master', masterMap);
+  addLog(`Setting Upah (${group})`, `${a ? a.nama : karId} -> Gapok ${rp(masterMap[karId].gapok)}`);
+  bootstrap.Modal.getInstance(document.getElementById('modalPayrollMaster')).hide();
+  renderPayrollSection(group);
+  toast('✅ Komponen upah karyawan berhasil disimpan.');
+}
+
+function generatePayrollPeriode(group){
+  const menuId = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+  const periode = document.getElementById('sec-' + menuId)?.dataset.periode || todayStr().slice(0, 7);
+  const emps = getPayrollEmployeesByGroup(group);
+  if (!emps.length){ alert('Tidak ada karyawan aktif pada kelompok ini.'); return; }
+
+  const masterMap = DB.get('payroll_master', {});
+  const absAll = DB.get('absensi', []).filter(x => String(x.tgl || '').startsWith(periode));
+  let runs = DB.get('payroll_runs', []);
+
+  let created = 0, skippedAuth = 0;
+  emps.forEach(a => {
+    const existingIdx = runs.findIndex(r => r.group === group && r.periode === periode && String(r.karId) === String(a.id));
+    if (existingIdx >= 0 && runs[existingIdx].authorized){
+      skippedAuth++;
+      return; // jangan timpa slip yang sudah diotorisasi
+    }
+
+    const m = masterMap[a.id] || getDefaultMasterUpah(a, group);
+    const empAbs = absAll.filter(x => String(x.karId) === String(a.id));
+    const hadir = empAbs.filter(x => ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'].includes(x.status)).length;
+    const telat = empAbs.filter(x => (x.status || '').includes('Terlambat') || (x.status || '').includes('Telat')).length;
+    const alpa = empAbs.filter(x => x.status === 'Alpa').length;
+
+    const gapok = +m.gapok || 0;
+    const tunjJab = (group === 'operator' && (alpa > 0 || telat > 0)) ? 0 : (+m.tunjJab || 0);
+    const tunjTetap = +m.tunjTetap || 0;
+    const jamLembur = 0;
+    const upahLembur = jamLembur * (+m.tarifLembur || 0);
+    const bonus = 0;
+
+    const potPerHari = Math.round(gapok / 25);
+    const potAbsen = (alpa * potPerHari) + (telat * 15000);
+    const potBpjs = (+m.bpjsKes || 0) + (+m.bpjsTk || 0);
+    const potPph = 0;
+    const potLain = +m.potTetap || 0;
+
+    const totalPendapatan = gapok + tunjJab + tunjTetap + upahLembur + bonus;
+    const totalPotongan = potAbsen + potBpjs + potPph + potLain;
+    const gajiBersih = Math.max(0, totalPendapatan - totalPotongan);
+
+    const obj = {
+      id: existingIdx >= 0 ? runs[existingIdx].id : 'PR-' + uid(),
+      group,
+      periode,
+      karId: a.id,
+      nip: a.nip,
+      nama: a.nama,
+      dept: a.dept || '',
+      bagian: a.bagian || '',
+      jabatan: a.jabatan || '',
+      bank: a.bank || '',
+      rek: a.rek || '',
+      hadir,
+      telat,
+      alpa,
+      jamLembur,
+      gapok,
+      tunjJab,
+      tunjTetap,
+      upahLembur,
+      bonus,
+      potAbsen,
+      potBpjs,
+      potPph,
+      potLain,
+      totalPendapatan,
+      totalPotongan,
+      gajiBersih,
+      catatan: m.catatan || '',
+      authorized: false,
+      authorizedBy: '',
+      authorizedAt: ''
+    };
+
+    if (existingIdx >= 0) runs[existingIdx] = obj;
+    else runs.unshift(obj);
+    created++;
+  });
+
+  DB.set('payroll_runs', runs);
+  addLog(`Generate Payroll (${group})`, `Periode ${periode}: ${created} diproses, ${skippedAuth} terkunci (sudah diotorisasi)`);
+  renderPayrollSection(group);
+  toast(`✅ Generate selesai: <b>${created} slip</b> dihitung (${skippedAuth} slip terotorisasi dipertahankan).`);
+}
+
+function openEditRunModal(runId){
+  const r = DB.get('payroll_runs', []).find(x => String(x.id) === String(runId));
+  if (!r) return;
+  if (r.authorized){ alert('Slip ini sudah diotorisasi. Tarik kembali otorisasi terlebih dahulu jika ingin mengoreksi.'); return; }
+
+  document.getElementById('prRunId').value = r.id;
+  document.getElementById('prEditHeader').innerHTML = `<b>${esc(r.nama)}</b> (${esc(r.nip)}) • Periode: <b>${formatPeriodeLabel(r.periode)}</b> • ${esc(r.jabatan)} (${esc(r.dept)})`;
+  document.getElementById('lblPrTunjJab').textContent = r.group === 'operator' ? 'Premi Hadir (Rp)' : 'Tunj. Jabatan (Rp)';
+
+  document.getElementById('prHadir').value = r.hadir ?? 0;
+  document.getElementById('prAlpa').value = r.alpa ?? 0;
+  document.getElementById('prJamLembur').value = r.jamLembur ?? 0;
+  document.getElementById('prGapok').value = r.gapok ?? 0;
+  document.getElementById('prTunjJab').value = r.tunjJab ?? 0;
+  document.getElementById('prTunjTetap').value = r.tunjTetap ?? 0;
+  document.getElementById('prUpahLembur').value = r.upahLembur ?? 0;
+  document.getElementById('prBonus').value = r.bonus ?? 0;
+  document.getElementById('prPotAbsen').value = r.potAbsen ?? 0;
+  document.getElementById('prPotBpjs').value = r.potBpjs ?? 0;
+  document.getElementById('prPotPph').value = r.potPph ?? 0;
+  document.getElementById('prPotLain').value = r.potLain ?? 0;
+  document.getElementById('prCatatan').value = r.catatan || '';
+
+  hitungPreviewEditRun();
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPayrollEditRun')).show();
+}
+
+function hitungPreviewEditRun(){
+  const runId = document.getElementById('prRunId').value;
+  const r = DB.get('payroll_runs', []).find(x => String(x.id) === String(runId));
+  if (r){
+    const masterMap = DB.get('payroll_master', {});
+    const tarif = (masterMap[r.karId] || {}).tarifLembur || 0;
+    const jam = +document.getElementById('prJamLembur').value || 0;
+    if (tarif > 0 && document.activeElement?.id === 'prJamLembur'){
+      document.getElementById('prUpahLembur').value = Math.round(jam * tarif);
+    }
+  }
+  const pend = (+document.getElementById('prGapok').value || 0) + (+document.getElementById('prTunjJab').value || 0) +
+               (+document.getElementById('prTunjTetap').value || 0) + (+document.getElementById('prUpahLembur').value || 0) +
+               (+document.getElementById('prBonus').value || 0);
+  const pot = (+document.getElementById('prPotAbsen').value || 0) + (+document.getElementById('prPotBpjs').value || 0) +
+              (+document.getElementById('prPotPph').value || 0) + (+document.getElementById('prPotLain').value || 0);
+  document.getElementById('prNetPreview').textContent = rp(Math.max(0, pend - pot));
+}
+
+function simpanEditRun(){
+  const runId = document.getElementById('prRunId').value;
+  const runs = DB.get('payroll_runs', []);
+  const r = runs.find(x => String(x.id) === String(runId));
+  if (!r) return;
+
+  r.hadir = +document.getElementById('prHadir').value || 0;
+  r.alpa = +document.getElementById('prAlpa').value || 0;
+  r.jamLembur = +document.getElementById('prJamLembur').value || 0;
+  r.gapok = +document.getElementById('prGapok').value || 0;
+  r.tunjJab = +document.getElementById('prTunjJab').value || 0;
+  r.tunjTetap = +document.getElementById('prTunjTetap').value || 0;
+  r.upahLembur = +document.getElementById('prUpahLembur').value || 0;
+  r.bonus = +document.getElementById('prBonus').value || 0;
+  r.potAbsen = +document.getElementById('prPotAbsen').value || 0;
+  r.potBpjs = +document.getElementById('prPotBpjs').value || 0;
+  r.potPph = +document.getElementById('prPotPph').value || 0;
+  r.potLain = +document.getElementById('prPotLain').value || 0;
+  r.catatan = document.getElementById('prCatatan').value.trim();
+
+  r.totalPendapatan = r.gapok + r.tunjJab + r.tunjTetap + r.upahLembur + r.bonus;
+  r.totalPotongan = r.potAbsen + r.potBpjs + r.potPph + r.potLain;
+  r.gajiBersih = Math.max(0, r.totalPendapatan - r.totalPotongan);
+
+  DB.set('payroll_runs', runs);
+  addLog(`Koreksi Slip (${r.group})`, `${r.nama} (${r.periode}) -> THP ${rp(r.gajiBersih)}`);
+  bootstrap.Modal.getInstance(document.getElementById('modalPayrollEditRun')).hide();
+  renderPayrollSection(r.group);
+  toast('✅ Rincian slip gaji diperbarui.');
+}
+
+function toggleOtorisasiSlip(runId, state){
+  const runs = DB.get('payroll_runs', []);
+  const r = runs.find(x => String(x.id) === String(runId));
+  if (!r) return;
+  const msg = state
+    ? `Otorisasi & rilis slip gaji ${r.nama} (${formatPeriodeLabel(r.periode)}) agar tampil di menu Slip Gaji karyawan?`
+    : `Tarik kembali otorisasi slip gaji ${r.nama} (${formatPeriodeLabel(r.periode)}) sehingga disembunyikan dari karyawan?`;
+  if (!confirm(msg)) return;
+
+  r.authorized = !!state;
+  r.authorizedBy = state ? (currentUser ? currentUser.nama : 'Payroll') : '';
+  r.authorizedAt = state ? todayStr() : '';
+  DB.set('payroll_runs', runs);
+  addLog(state ? `Otorisasi Slip (${r.group})` : `Batal Otorisasi Slip (${r.group})`, `${r.nama} (${r.periode})`);
+  renderPayrollSection(r.group);
+  toast(state ? `✅ Slip gaji <b>${esc(r.nama)}</b> telah diotorisasi & tampil di akun karyawan.` : `⚠️ Otorisasi slip gaji <b>${esc(r.nama)}</b> ditarik kembali.`);
+}
+
+function otorisasiSemuaPayroll(group){
+  const menuId = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+  const periode = document.getElementById('sec-' + menuId)?.dataset.periode || todayStr().slice(0, 7);
+  const runs = DB.get('payroll_runs', []);
+  const targets = runs.filter(r => r.group === group && r.periode === periode && !r.authorized);
+  if (!targets.length) return;
+  if (!confirm(`Otorisasi & tampilkan seluruh ${targets.length} slip gaji periode ${formatPeriodeLabel(periode)} ke akun karyawan masing-masing?`)) return;
+
+  targets.forEach(r => {
+    r.authorized = true;
+    r.authorizedBy = currentUser ? currentUser.nama : 'Payroll';
+    r.authorizedAt = todayStr();
+  });
+  DB.set('payroll_runs', runs);
+  addLog(`Otorisasi Massal (${group})`, `Periode ${periode}: ${targets.length} slip dirilis`);
+  renderPayrollSection(group);
+  toast(`✅ ${targets.length} slip gaji berhasil diotorisasi ke akun karyawan.`);
+}
+
+function hapusPayrollRun(runId){
+  if (!confirm('Hapus draft slip gaji ini?')) return;
+  const runs = DB.get('payroll_runs', []);
+  const target = runs.find(x => String(x.id) === String(runId));
+  DB.set('payroll_runs', runs.filter(x => String(x.id) !== String(runId)));
+  if (target) renderPayrollSection(target.group);
+}
+
+function exportPayrollXLS(group){
+  const menuId = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+  const periode = document.getElementById('sec-' + menuId)?.dataset.periode || todayStr().slice(0, 7);
+  const rows = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === periode).map(r => ({
+    Periode: r.periode,
+    Kelompok: r.group.toUpperCase(),
+    NIP: r.nip,
+    Nama: r.nama,
+    Departemen: r.dept,
+    Bagian: r.bagian,
+    Jabatan: r.jabatan,
+    Bank: r.bank,
+    No_Rekening: r.rek,
+    Hadir_Hari: r.hadir,
+    Alpa_Hari: r.alpa,
+    Jam_Lembur: r.jamLembur,
+    Gaji_Pokok: r.gapok,
+    Tunj_Jabatan_Premi: r.tunjJab,
+    Tunj_Tetap_Shift: r.tunjTetap,
+    Upah_Lembur: r.upahLembur,
+    Bonus: r.bonus,
+    Total_Pendapatan: r.totalPendapatan,
+    Pot_Absensi: r.potAbsen,
+    Pot_BPJS: r.potBpjs,
+    Pot_PPh21: r.potPph,
+    Pot_Lain: r.potLain,
+    Total_Potongan: r.totalPotongan,
+    Gaji_Bersih_THP: r.gajiBersih,
+    Status_Otorisasi: r.authorized ? 'Terotorisasi' : 'Draft',
+    Otorisasi_Oleh: r.authorizedBy || ''
+  }));
+  const ws = XLSX.utils.json_to_sheet(rows);
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, `Payroll_${group}`);
+  XLSX.writeFile(wb, `Payroll_${group}_${periode}.xlsx`);
+}
+
+// ==================== SLIP GAJI SAYA (ESS KARYAWAN) ====================
+function renderSlipSaya(){
+  if (!currentUser) return;
+  const allAuthorized = DB.get('payroll_runs', [])
+    .filter(r => String(r.karId) === String(currentUser.karyawanId) && r.authorized === true)
+    .sort((a,b) => String(b.periode).localeCompare(String(a.periode)));
+
+  const thSel = document.getElementById('slipSayaTahun');
+  const years = [...new Set([new Date().getFullYear().toString(), ...allAuthorized.map(x => String(x.periode).slice(0,4))])].sort((a,b) => b.localeCompare(a));
+  const curTh = thSel.value || years[0];
+  thSel.innerHTML = `<option value="">Semua Tahun</option>` + years.map(y => `<option value="${y}">${y}</option>`).join('');
+  thSel.value = curTh;
+
+  const list = allAuthorized.filter(r => !curTh || String(r.periode).startsWith(curTh));
+  const latest = allAuthorized[0];
+
+  document.getElementById('slipSayaCards').innerHTML = `
+    <div class="col-6 col-md-4"><div class="stat-card"><div class="ico"><i class="bi bi-receipt-cutoff"></i></div><div><div class="lbl">Slip Terotorisasi</div><div class="val">${allAuthorized.length} Slip</div><div class="sub">Siap dilihat &amp; dicetak</div></div></div></div>
+    <div class="col-6 col-md-4"><div class="stat-card c2"><div class="ico"><i class="bi bi-wallet2"></i></div><div><div class="lbl">THP Terakhir (${latest ? formatPeriodeLabel(latest.periode) : '-'})</div><div class="val" style="font-size:17px">${latest ? rp(latest.gajiBersih) : 'Rp 0'}</div><div class="sub">${latest ? 'Diotorisasi ' + tglID(latest.authorizedAt) : 'Belum ada slip dirilis'}</div></div></div></div>
+    <div class="col-12 col-md-4"><div class="stat-card c3"><div class="ico"><i class="bi bi-bank"></i></div><div><div class="lbl">Rekening Payroll</div><div class="val" style="font-size:16px">${latest && latest.rek ? esc(latest.bank + ' · ' + latest.rek) : 'Terdaftar di HRD'}</div><div class="sub">Transfer otomatis tiap periode</div></div></div></div>
+  `;
+
+  document.getElementById('tblSlipSaya').innerHTML = list.length ? list.map(r => `<tr>
+    <td class="fw-bold">${formatPeriodeLabel(r.periode)}</td>
+    <td><span class="badge-soft ${r.group === 'operator' ? 'pending' : 'info'}">${r.group === 'operator' ? 'Payroll Operator' : 'Payroll Jabatan'}</span></td>
+    <td>${r.hadir} hari</td>
+    <td class="text-end">${rp(r.totalPendapatan)}</td>
+    <td class="text-end text-danger">-${rp(r.totalPotongan)}</td>
+    <td class="text-end fw-extrabold text-success">${rp(r.gajiBersih)}</td>
+    <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div></td>
+    <td class="text-end"><button class="btn btn-sm btn-primary-c" onclick="lihatSlipGajiModal('${r.id}')"><i class="bi bi-eye me-1"></i> Lihat &amp; Cetak Slip</button></td>
+  </tr>`).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">Belum ada slip gaji yang diotorisasi untuk akun Anda pada periode ini.</td></tr>';
+}
+
+function buildSlipGajiHTML(r){
+  const st = DB.get('settings', {});
+  const isOp = r.group === 'operator';
+  return `
+    <div id="printableSlipBox" class="p-4 bg-white rounded-4 border">
+      <div class="d-flex justify-content-between align-items-start border-bottom pb-3 mb-3 flex-wrap gap-2">
+        <div class="d-flex align-items-center gap-3">
+          ${st.logo ? `<img src="${st.logo}" style="width:54px;height:54px;object-fit:contain">` : ''}
+          <div>
+            <h5 class="fw-extrabold mb-0 text-dark">${esc(st.company || 'PERUSAHAAN')}</h5>
+            <div class="small text-muted">${esc(st.address || '')}</div>
+          </div>
+        </div>
+        <div class="text-end">
+          <span class="badge bg-dark px-3 py-2">SLIP GAJI RESMI</span>
+          <div class="fw-bold text-primary mt-1">Periode: ${formatPeriodeLabel(r.periode)}</div>
+          <div class="small text-muted">ID Dokumen: ${esc(r.id)}</div>
+        </div>
+      </div>
+
+      <div class="row g-2 small mb-3 bg-light p-3 rounded-3">
+        <div class="col-6"><b>Nama Karyawan:</b> ${esc(r.nama)}</div>
+        <div class="col-6"><b>NIP:</b> ${esc(r.nip)}</div>
+        <div class="col-6"><b>Departemen / Bagian:</b> ${esc(r.dept || '-')}${r.bagian ? ' / ' + esc(r.bagian) : ''}</div>
+        <div class="col-6"><b>Jabatan:</b> ${esc(r.jabatan || '-')}</div>
+        <div class="col-6"><b>Kehadiran:</b> ${r.hadir} Hari Hadir${r.alpa > 0 ? ', ' + r.alpa + ' Alpa' : ''}${r.jamLembur > 0 ? ', Lembur ' + r.jamLembur + ' Jam' : ''}</div>
+        <div class="col-6"><b>Rekening Transfer:</b> ${esc(r.bank || '-')} ${esc(r.rek || '')}</div>
+      </div>
+
+      <div class="row g-3">
+        <div class="col-md-6">
+          <div class="border rounded-3 p-3 h-100">
+            <h6 class="fw-bold text-success border-bottom pb-2 mb-2">A. PENERIMAAN / PENDAPATAN</h6>
+            <div class="d-flex justify-content-between small py-1"><span>Gaji Pokok</span><b>${rp(r.gapok)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>${isOp ? 'Premi Kehadiran' : 'Tunjangan Jabatan'}</span><b>${rp(r.tunjJab)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>${isOp ? 'Tunjangan Shift / Transport' : 'Tunjangan Makan &amp; Transport'}</span><b>${rp(r.tunjTetap)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>Upah Lembur (${r.jamLembur || 0} jam)</span><b>${rp(r.upahLembur)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>Bonus / Insentif</span><b>${rp(r.bonus)}</b></div>
+            <div class="d-flex justify-content-between border-top pt-2 mt-2 fw-bold text-success">
+              <span>TOTAL PENERIMAAN</span><span>${rp(r.totalPendapatan)}</span>
+            </div>
+          </div>
+        </div>
+        <div class="col-md-6">
+          <div class="border rounded-3 p-3 h-100">
+            <h6 class="fw-bold text-danger border-bottom pb-2 mb-2">B. POTONGAN</h6>
+            <div class="d-flex justify-content-between small py-1"><span>Potongan Absensi / Terlambat</span><b>${rp(r.potAbsen)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>Potongan BPJS Kes &amp; TK</span><b>${rp(r.potBpjs)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>Potongan Pajak (PPh 21)</span><b>${rp(r.potPph)}</b></div>
+            <div class="d-flex justify-content-between small py-1"><span>Potongan Kasbon / Koperasi</span><b>${rp(r.potLain)}</b></div>
+            <div class="d-flex justify-content-between border-top pt-2 mt-2 fw-bold text-danger">
+              <span>TOTAL POTONGAN</span><span>${rp(r.totalPotongan)}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-3 p-3 rounded-3 d-flex justify-content-between align-items-center" style="background:#ecfdf5;border:1.5px solid #10b981">
+        <div>
+          <div class="small fw-bold text-success">GAJI BERSIH DITERIMA (TAKE HOME PAY)</div>
+          <div class="small text-muted">${r.catatan ? 'Catatan: ' + esc(r.catatan) : 'Dokumen sah diterbitkan secara elektronik oleh sistem HRIS.'}</div>
+        </div>
+        <div class="fs-4 fw-extrabold text-success">${rp(r.gajiBersih)}</div>
+      </div>
+
+      <div class="d-flex justify-content-between align-items-center mt-3 pt-2 border-top small text-muted">
+        <div>Status: ${r.authorized ? `<b class="text-success">TEROTORISASI</b> oleh ${esc(r.authorizedBy)} (${tglID(r.authorizedAt)})` : '<b class="text-warning">DRAFT INTERNAL</b>'}</div>
+        <div>Dicetak: ${new Date().toLocaleDateString('id-ID')}</div>
+      </div>
+    </div>
+  `;
+}
+
+function lihatSlipGajiModal(runId){
+  const r = DB.get('payroll_runs', []).find(x => String(x.id) === String(runId));
+  if (!r) return;
+  // Keamanan ekstra: pastikan karyawan biasa tidak bisa membuka slip orang lain atau yang belum diotorisasi
+  const isPayrollAdmin = canAccess('payroll_jabatan','v') || canAccess('payroll_operator','v');
+  if (!isPayrollAdmin){
+    if (String(r.karId) !== String(currentUser.karyawanId) || !r.authorized){
+      toast('⛔ Slip gaji ini belum diotorisasi atau bukan milik Anda.');
+      return;
+    }
+  }
+  document.getElementById('slipGajiModalBody').innerHTML = buildSlipGajiHTML(r);
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSlipGajiView')).show();
+}
+
+function printSlipGaji(){
+  const content = document.getElementById('printableSlipBox')?.outerHTML;
+  if (!content) return;
+  const w = window.open('', '_blank');
+  w.document.write(`<html><head><title>Slip Gaji Karyawan</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"><style>body{padding:20px;font-family:sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}</style></head><body>${content}<script>window.onload=()=>setTimeout(()=>window.print(),350)<\/script></body></html>`);
+  w.document.close();
 }
 
 // ==================== EFEK: GSAP, MOTION, LENIS ====================
