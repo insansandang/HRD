@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.0.3';
+const APP_VER = '2.0.4';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -419,6 +419,13 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 .login-wrap{background:linear-gradient(150deg,var(--t-lt1),var(--bg) 60%,var(--t-c1b))}
 .login-wrap.pakai-bg{background:linear-gradient(rgba(0,0,0,var(--bg-gelap,.15)),rgba(0,0,0,var(--bg-gelap,.15))),var(--bg-foto) center/cover no-repeat}
 .login-wrap.pakai-bg::before{display:none}
+/* judul login & kelompok menu */
+.login-heading{font-weight:900;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.nav-grup summary{display:flex;justify-content:space-between;align-items:center;margin:8px 12px;padding:10px 14px;border-radius:16px;list-style:none;cursor:pointer;color:#fff;font-weight:800;font-size:13px;background:rgba(255,255,255,.1)}
+.nav-grup summary::-webkit-details-marker{display:none}
+.nav-grup summary i{transition:transform .2s}
+.nav-grup[open] summary i{transform:rotate(180deg)}
+.nav-grup:not([open]):has(.badge:not(.d-none)) summary{box-shadow:inset 4px 0 0 #ffc83d}
 </style>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
@@ -453,7 +460,7 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 
     <div class="login-grid">
       <div>
-        <div class="login-heading">WELCOME BACK!</div>
+        <div class="login-heading" id="loginHeading">SELAMAT DATANG</div>
         <div class="login-sub" id="loginSubtitle">Silakan masuk menggunakan <b>Username</b> atau <b>NIP Karyawan</b></div>
 
         <form id="loginForm" autocomplete="off">
@@ -1113,6 +1120,10 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
             <div class="panel-body">
               <div class="mb-3"><label class="form-label">Nama Aplikasi / Sistem</label><input class="form-control" id="setAppName"></div>
               <div class="mb-3"><label class="form-label">Nama Perusahaan</label><input class="form-control" id="setCompany"></div>
+              <div class="row g-2 mb-3">
+                <div class="col-8"><label class="form-label">Judul di Halaman Login</label><input class="form-control" id="setLoginJudul" placeholder="Kosong = Nama Perusahaan"></div>
+                <div class="col-4"><label class="form-label">Warna Judul</label><input type="color" class="form-control form-control-color w-100" id="setLoginWarna" value="#ffc83d"></div>
+              </div>
               <div class="mb-3"><label class="form-label">Alamat Perusahaan</label><input class="form-control" id="setAddress"></div>
               <div class="mb-3">
                 <label class="form-label">Background Halaman Login</label>
@@ -1670,14 +1681,14 @@ function toast(msg){
 // ==================== DEFINISI MENU & OTORITAS (RBAC) ====================
 const MENU_CATALOG = [
   { id:'dashboard', label:'Dashboard', icon:'bi-speedometer2', group:'Utama' },
-  { id:'karyawan', label:'Profil Karyawan', icon:'bi-people-fill', group:'Utama' },
-  { id:'profilsaya', label:'Profil & Info Saya (ESS)', icon:'bi-person-badge', group:'Utama' },
-  { id:'cutisaya', label:'Pengajuan & Approval Cuti', icon:'bi-calendar-plus-fill', group:'Utama' },
+  { id:'karyawan', label:'Profil Karyawan', icon:'bi-people-fill', group:'Kepegawaian' },
+  { id:'profilsaya', label:'Profil & Info Saya (ESS)', icon:'bi-person-badge', group:'Layanan Saya' },
+  { id:'cutisaya', label:'Pengajuan & Approval Cuti', icon:'bi-calendar-plus-fill', group:'Layanan Saya' },
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
-  { id:'master', label:'Departemen, Bagian & Jabatan', icon:'bi-diagram-3-fill', group:'Master Data' },
+  { id:'master', label:'Departemen, Bagian & Jabatan', icon:'bi-diagram-3-fill', group:'Administrasi' },
   { id:'users', label:'Setting User', icon:'bi-person-gear', group:'Administrasi' },
   { id:'otoritas', label:'Otoritas & Setting Menu', icon:'bi-shield-lock-fill', group:'Administrasi' },
   { id:'logs', label:'Log Aktivitas', icon:'bi-clock-history', group:'Administrasi' },
@@ -2093,18 +2104,14 @@ function bootApp(){
 
 function buildSidebar(){
   const nav = document.getElementById('sidebarNav');
-  let html = '', lastGroup = '';
+  let html = '';
   const menus = orderedMenus(currentUser.role).filter(m => canAccess(m.id, 'v'));
-  // judul kelompok disembunyikan bila urutan kustom mencampur kelompok
-  const runs = menus.filter((m, i) => i === 0 || m.group !== menus[i-1].group).length;
-  const showGroup = runs === new Set(menus.map(m => m.group)).size;
-  menus.forEach(m => {
-    if (showGroup && m.group !== lastGroup){
-      html += `<div class="nav-sec">${m.group}</div>`;
-      lastGroup = m.group;
-    }
-    html += `<a class="nav-link-c" data-page="${m.id}" onclick="goPage('${m.id}')"><i class="bi ${m.icon}"></i> <span>${m.label}</span></a>`;
+  const groups = [...new Set(menus.map(m => m.group))];
+  groups.forEach(g => {
+    const isi = menus.filter(m => m.group === g).map(m => `<a class="nav-link-c" data-page="${m.id}" onclick="goPage('${m.id}')"><i class="bi ${m.icon}"></i> <span>${m.label}</span></a>`).join('');
+    html += `<details class="nav-grup" name="menu"${menus.length <= 6 ? ' open data-selalu' : ''}><summary>${g}<i class="bi bi-chevron-down"></i></summary>${isi}</details>`;
   });
+  if (menus.length <= 6) html = html.replaceAll(' name="menu"', '');
   nav.innerHTML = html;
   refreshNotifBadges();
 }
@@ -2121,6 +2128,7 @@ function goPage(pageId){
   if (!canAccess(pageId, 'v')) { toast('⛔ Anda tidak memiliki akses ke menu ini.'); return; }
   activePage = pageId;
   document.querySelectorAll('.nav-link-c').forEach(a => a.classList.toggle('active', a.dataset.page === pageId));
+  const grup = document.querySelector('.nav-link-c.active')?.closest('details'); if (grup) grup.open = true;
   document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
   const sec = document.getElementById('sec-' + pageId);
   if (sec) sec.classList.add('active');
@@ -3839,6 +3847,8 @@ function loadPengaturan(){
   const st = DB.get('settings', {});
   document.getElementById('setAppName').value = st.appName || 'HRIS PRO';
   document.getElementById('setCompany').value = st.company || '';
+  document.getElementById('setLoginJudul').value = st.loginJudul || '';
+  document.getElementById('setLoginWarna').value = st.loginWarna || '#ffc83d';
   document.getElementById('setAddress').value = st.address || '';
   document.getElementById('setVision').value = st.vision || '';
   document.getElementById('setMission').value = st.mission || '';
@@ -3878,6 +3888,9 @@ function uploadLoginBg(e){
 function aturGelapBg(v){ simpanBg({ loginBgGelap: Number(v) }, '✅ Tingkat gelap disimpan.'); }
 function hapusLoginBg(){ simpanBg({ loginBg: '' }, '🗑️ Background dikembalikan ke bawaan.'); }
 function renderLogoElements(){
+  const s0 = DB.get('settings', {}), jdl = document.getElementById('loginHeading');
+  jdl.textContent = s0.loginJudul || s0.company || 'PT. INSANSANDANG INTERNUSA';
+  jdl.style.color = s0.loginWarna || '#ffc83d';
   applyLoginBg();
   const st = DB.get('settings', {});
   const appNm = st.appName || 'HRIS PRO';
@@ -3939,6 +3952,8 @@ function simpanPengaturanUmum(){
   st.appName = document.getElementById('setAppName').value.trim() || 'HRIS PRO';
   st.company = document.getElementById('setCompany').value.trim();
   st.address = document.getElementById('setAddress').value.trim();
+  st.loginJudul = document.getElementById('setLoginJudul').value.trim();
+  st.loginWarna = document.getElementById('setLoginWarna').value;
   DB.set('settings', st); renderLogoElements();
   addLog('Pengaturan Umum', 'Mengubah identitas perusahaan');
   toast('✅ Identitas perusahaan disimpan.');
