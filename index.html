@@ -1309,7 +1309,7 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
               <input type="file" id="karFotoFile" accept="image/*" hidden onchange="handleFotoKaryawan(event)">
             </div>
             <div class="alert alert-light border mt-3 small mb-0">
-              <b>Info Login ESS:</b><br>NIP karyawan otomatis menjadi <b>Username</b> login karyawan dengan password awal <code>password123</code>.
+              <b>Info Login ESS:</b><br>Akun dibuat <b>otomatis</b> dari Data Profil Karyawan. <b>Username</b> = NIP (login juga bisa memakai NIK), password awal <code>password123</code>; karyawan <b>wajib membuat password baru</b> saat login pertama.
             </div>
           </div>
           <div class="col-lg-9">
@@ -1811,6 +1811,23 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
   </div>
 </div>
 
+<!-- ==================== MODAL WAJIB GANTI PASSWORD (LOGIN PERTAMA) ==================== -->
+<div class="modal fade" id="modalPassAwal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-lock-fill me-2 text-warning"></i>Buat Password Baru</h5></div>
+      <div class="modal-body">
+        <div class="alert alert-warning py-2 small mb-3">Anda masuk menggunakan <b>password awal</b>. Demi keamanan akun dan slip gaji Anda, silakan buat password baru sebelum melanjutkan.</div>
+        <div class="mb-3"><label class="form-label">Password Baru</label><input type="password" class="form-control" id="paBaru" autocomplete="new-password" placeholder="Minimal 6 karakter"></div>
+        <div class="mb-2"><label class="form-label">Ulangi Password Baru</label><input type="password" class="form-control" id="paKonf" autocomplete="new-password" onkeydown="if(event.key==='Enter')simpanPassAwal()"></div>
+        <div class="form-check small mt-2"><input class="form-check-input" type="checkbox" id="paLihat" onchange="['paBaru','paKonf'].forEach(i=>document.getElementById(i).type=this.checked?'text':'password')"><label class="form-check-label" for="paLihat">Tampilkan password</label></div>
+        <div class="text-danger small mt-2 d-none" id="paErr"></div>
+      </div>
+      <div class="modal-footer justify-content-between"><button class="btn btn-outline-secondary btn-sm" onclick="logoutTanpaKonfirmasi()">Keluar</button><button class="btn btn-primary-c" onclick="simpanPassAwal()"><i class="bi bi-check2-circle me-1"></i> Simpan Password</button></div>
+    </div>
+  </div>
+</div>
+
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
 // ==================== CORE STORAGE & HELPERS ====================
@@ -2238,7 +2255,18 @@ document.getElementById('loginForm').addEventListener('submit', e => {
   const u = document.getElementById('loginUser').value.trim();
   const p = document.getElementById('loginPass').value;
   const users = DB.get('users', []);
-  const found = users.find(x => x.username.toLowerCase() === u.toLowerCase() && x.password === p);
+  let cand = users.find(x => String(x.username).toLowerCase() === u.toLowerCase());
+  if (!cand) {
+    // login memakai NIP atau NIK (KTP); akun dibuat otomatis dari Data Profil Karyawan bila belum ada
+    const qn = nikKtp(u), ql = u.toLowerCase();
+    const cocok = DB.get('karyawan', []).filter(k => (String(k.nip || '').trim().toLowerCase() === ql) || (qn && nikKtp(k.nik) === qn));
+    if (cocok.length === 1) {
+      const k = cocok[0];
+      cand = users.find(x => String(x.karyawanId) === String(k.id));
+      if (!cand && k.status === 'aktif' && p === PASS_AWAL) { cand = buatAkunKaryawan(k, users); users.push(cand); }
+    }
+  }
+  const found = cand && cand.password === p ? cand : null;
   const err = document.getElementById('loginErr');
   if (!found){ err.textContent = 'Username / NIP atau password salah.'; err.classList.remove('d-none'); return; }
   if (!found.active){ err.textContent = 'Akun ini sedang dinonaktifkan oleh Admin.'; err.classList.remove('d-none'); return; }
@@ -2367,9 +2395,48 @@ function bootApp(){
   const firstMenu = orderedMenus(currentUser.role).find(m => canAccess(m.id, 'v'));
   if (firstMenu) goPage(firstMenu.id);
 
+  // admin: akun karyawan dibuat/diselaraskan otomatis dari Data Profil Karyawan
+  if (canAccess('users', 'c')) setTimeout(() => { try { syncUserKaryawan(true); } catch(e) {} }, 800);
+  if (perluGantiPass(currentUser)) bukaPassAwal(); else popupAwalLogin();
+}
+
+function popupAwalLogin(){
+  const pendingCnt = getPendingApprovalsForUser(currentUser).length;
   const isKar = currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role);
   if (pendingCnt > 0) toast(`🔔 Halo <b>${esc(currentUser.nama)}</b>, ada <b>${pendingCnt} pengajuan cuti</b> menunggu persetujuan Anda.`);
   if (isKar) setTimeout(() => bukaPopupPengumuman(pendingCnt > 0 ? null : () => openBestKaryawanPopup(false)), 450);
+}
+
+// ===== WAJIB GANTI PASSWORD SAAT LOGIN PERTAMA (masih memakai password awal) =====
+function perluGantiPass(u){ return !!u && (u.wajibGanti === true || u.password === PASS_AWAL); }
+function bukaPassAwal(){
+  ['paBaru','paKonf'].forEach(i => { const e = document.getElementById(i); e.value = ''; e.type = 'password'; });
+  document.getElementById('paLihat').checked = false;
+  document.getElementById('paErr').classList.add('d-none');
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPassAwal')).show();
+  setTimeout(() => document.getElementById('paBaru').focus(), 400);
+}
+function simpanPassAwal(){
+  const b = document.getElementById('paBaru').value, k = document.getElementById('paKonf').value, err = document.getElementById('paErr');
+  const salah = m => { err.textContent = m; err.classList.remove('d-none'); };
+  if (b.length < 6) return salah('Password baru minimal 6 karakter.');
+  if (b === PASS_AWAL) return salah('Password baru tidak boleh sama dengan password awal.');
+  if (b !== k) return salah('Ulangi password tidak sama.');
+  const users = DB.get('users', []);
+  const u = users.find(x => x.id === currentUser.id);
+  if (!u) return salah('Akun tidak ditemukan. Silakan login ulang.');
+  u.password = b; delete u.wajibGanti; u.passDiganti = new Date().toISOString();
+  currentUser = u;
+  DB.set('users', users);
+  sessionStorage.setItem(APP_PREFIX + 'session', JSON.stringify(u));
+  addLog('Ganti Password', 'Password awal diganti saat login pertama');
+  bootstrap.Modal.getInstance(document.getElementById('modalPassAwal')).hide();
+  toast('✅ Password berhasil dibuat. Gunakan password baru ini untuk login berikutnya.');
+  setTimeout(popupAwalLogin, 500);
+}
+function logoutTanpaKonfirmasi(){
+  sessionStorage.removeItem(APP_PREFIX + 'session');
+  location.reload();
 }
 
 function buildSidebar(){
@@ -2398,6 +2465,7 @@ function segarkanAkses(){
   try {
     lengkapiRoles();
     if (!currentUser) return;
+    if (canAccess('users', 'c')) syncUserKaryawan(true);
     const fresh = DB.get('users', []).find(u => u.id === currentUser.id && u.active);
     if (fresh) {
       currentUser = fresh;
@@ -3966,31 +4034,42 @@ function detectRoleFromJabatan(jab){
   return 'Karyawan';
 }
 
+const PASS_AWAL = 'password123';
+function buatAkunKaryawan(a, users){
+  let id = uid(); while (users.some(u => u.id === id)) id++;   // uid() bisa kembar bila dibuat massal
+  return {
+    id, username: a.nip || nikKtp(a.nik), password: PASS_AWAL, wajibGanti: true, nama: a.nama,
+    role: detectRoleFromJabatan(a.jabatan), type: 'karyawan', karyawanId: a.id,
+    dept: a.dept || '', bagian: a.bagian || '',
+    active: a.status === 'aktif' ? 1 : 0, lastLogin: null
+  };
+}
+
+// Membuat / menyelaraskan akun login dari Data Profil Karyawan. Hanya menulis bila ada perubahan.
 function syncUserKaryawan(silent){
   const kars = DB.get('karyawan', []), users = DB.get('users', []);
-  let added = 0;
+  let added = 0, changed = false;
+  const set = (o, k, v) => { if (o[k] !== v) { o[k] = v; changed = true; } };
   kars.forEach(a => {
     const autoRole = detectRoleFromJabatan(a.jabatan);
     const ex = users.find(u => String(u.karyawanId) === String(a.id));
     if (ex){
-      ex.username = a.nip;
-      ex.nama = a.nama;
-      ex.dept = a.dept || '';
-      ex.bagian = a.bagian || '';
-      if (['Karyawan','Kepala Seksi','Kepala Bagian'].includes(ex.role)) ex.role = autoRole;
-      ex.active = a.status === 'aktif' ? 1 : 0;
-    } else if (a.nip) {
-      users.push({
-        id: uid(), username: a.nip, password: 'password123', nama: a.nama,
-        role: autoRole, type: 'karyawan', karyawanId: a.id,
-        dept: a.dept || '', bagian: a.bagian || '',
-        active: a.status === 'aktif' ? 1 : 0, lastLogin: null
-      });
-      added++;
+      if (a.nip) set(ex, 'username', a.nip);
+      set(ex, 'nama', a.nama);
+      set(ex, 'dept', a.dept || '');
+      set(ex, 'bagian', a.bagian || '');
+      if (['Karyawan','Kepala Seksi','Kepala Bagian'].includes(ex.role)) set(ex, 'role', autoRole);
+      set(ex, 'active', a.status === 'aktif' ? 1 : 0);
+    } else {
+      const un = a.nip || nikKtp(a.nik);
+      if (!un || users.some(u => String(u.username).toLowerCase() === String(un).toLowerCase())) return;
+      users.push(buatAkunKaryawan(a, users));
+      added++; changed = true;
     }
   });
-  DB.set('users', users);
+  if (changed) DB.set('users', users);
   if (!silent){ renderUsers(); toast(`✅ Sinkron selesai (${added} akun karyawan baru dibuat, role Kepala Seksi & Kepala Bagian otomatis disesuaikan).`); }
+  return added;
 }
 
 function renderUsers(){
@@ -4400,7 +4479,7 @@ function simpanGantiPass(){
   if (b.length < 4 || b !== k){ alert('Password baru minimal 4 karakter dan harus cocok!'); return; }
   const users = DB.get('users', []);
   const u = users.find(x => x.id === currentUser.id);
-  u.password = b; currentUser.password = b;
+  u.password = b; currentUser.password = b; delete u.wajibGanti; u.passDiganti = new Date().toISOString();
   DB.set('users', users); sessionStorage.setItem(APP_PREFIX + 'session', JSON.stringify(currentUser));
   bootstrap.Modal.getInstance(document.getElementById('modalGantiPass')).hide();
   toast('✅ Password berhasil diubah.');
