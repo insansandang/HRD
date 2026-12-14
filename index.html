@@ -17,256 +17,125 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.4.2';
+const APP_VER = '2.4.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
-  let timer = null, retryTimer = null, retryDelay = 2000;
-  const RETRY_MAX = 15000, REQUEST_TIMEOUT = 15000;
-  const OUTBOX = APP_PREFIX + '__outbox', PERNAH = APP_PREFIX + '__pernahSync';
-  let tulis = 0, cloudSiap = false, initSelesai = false, sibuk = false, memuat = false;
-
-  function buatClient(){
-    if (client) return client;
-    if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL) && window.supabase && typeof window.supabase.createClient === 'function') {
-      client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
-    }
-    return client;
-  }
-
+  let timer = null;
   try {
-    if (buatClient()) {
+    if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL) && window.supabase) {
+      client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
       state = 'connecting'; msg = 'Menghubungkan ke cloud...';
-    } else if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL)) {
-      state = 'connecting'; msg = 'Menunggu pustaka cloud...';
     }
   } catch(e) { msg = e.message; }
 
   function paint(){
     const b = document.getElementById('syncBadge');
     if (!b) return;
-    const jmlAntre = antrean().length;
-    const map = {
-      ok: ['#16a34a', '☁ Tersinkron'],
-      connecting: ['#64748b', '☁ Sinkronisasi...'],
-      local: ['#475569', '💾 Mode Lokal'],
-      error: ['#dc2626', jmlAntre ? `⚠ Offline (${jmlAntre} antre)` : '⚠ Offline/Lokal']
-    };
+    const map = { ok:['#16a34a','☁ Tersinkron'], connecting:['#64748b','☁ Sinkronisasi...'], local:['#475569','💾 Mode Lokal'], error:['#dc2626','⚠ Offline/Lokal'] };
     b.style.background = map[state][0];
     b.textContent = map[state][1] + ' · v' + APP_VER;
-    b.title = msg + (jmlAntre ? ` (${jmlAntre} perubahan menunggu dikirim)` : '') + ' — Klik untuk sinkron manual';
+    b.title = msg;
   }
 
   // Antrean perubahan disimpan di localStorage agar tidak hilang saat halaman dimuat ulang.
-  const batasWaktu = (p, ms=REQUEST_TIMEOUT) => {
-    let t;
-    return Promise.race([
-      p,
-      new Promise((_, rej) => { t = setTimeout(() => rej(new Error('Server cloud tidak merespons dalam ' + (ms/1000) + ' detik.')), ms); })
-    ]).finally(() => clearTimeout(t));
-  };
-
-  function jadwalkanUlang(){
-    if (!buatClient()) return;
-    clearTimeout(retryTimer);
-    const tunggu = retryDelay;
-    retryTimer = setTimeout(async () => {
-      retryTimer = null;
-      if (memuat || sibuk) { jadwalkanUlang(); return; }
-      if (!cloudSiap) await hydrate(); else await flush();
-    }, tunggu);
-    retryDelay = Math.min(Math.round(retryDelay * 1.6), RETRY_MAX);
-  }
-
+  const OUTBOX = APP_PREFIX + '__outbox', PERNAH = APP_PREFIX + '__pernahSync';
+  let tulis = 0, cloudSiap = false, initSelesai = false, sibuk = false;
   const antrean = () => { try { return JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch(e){ return []; } };
-  const simpanAntrean = a => { try { localStorage.setItem(OUTBOX, JSON.stringify(a)); } catch(_) {} };
+  const simpanAntrean = a => localStorage.setItem(OUTBOX, JSON.stringify(a));
   function jadwalkan(){ clearTimeout(timer); timer = setTimeout(flush, 600); }
 
   // Gabung 3 arah per baris: cloud vs lokal vs sidik data terakhir yang tersinkron.
   const urut = v => Array.isArray(v) ? v.map(urut) : (v && typeof v === 'object') ? Object.fromEntries(Object.keys(v).sort().map(k => [k, urut(v[k])])) : v;
   const sidik = v => { if (v === undefined) return ''; const t = JSON.stringify(urut(v)); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h + ':' + t.length; };
   const peta = (k, v) => {
-    if (Array.isArray(v) && v.every(x => x && typeof x === 'object' && x.id !== undefined)) {
-      return new Map(v.map(x => [k === 'payroll_runs' ? x.periode + '|' + (x.nik || x.nip || x.id) : String(x.id), x]));
-    }
+    if (Array.isArray(v) && v.every(x => x && typeof x === 'object' && x.id !== undefined)) return new Map(v.map(x => [k === 'payroll_runs' ? x.periode + '|' + (x.nik || x.nip) : String(x.id), x]));
     if (v && typeof v === 'object' && !Array.isArray(v)) return new Map(Object.entries(v));
     return new Map([['*', v]]);
   };
-  const catat = (k, v) => {
-    try {
-      localStorage.setItem(APP_PREFIX + '__base_' + k, JSON.stringify(Object.fromEntries([...peta(k, v)].map(([i, x]) => [i, sidik(x)]))));
-    } catch(_) {}
-  };
+  const catat = (k, v) => localStorage.setItem(APP_PREFIX + '__base_' + k, JSON.stringify(Object.fromEntries([...peta(k, v)].map(([i, x]) => [i, sidik(x)]))));
   function gabung(k, lokal, cloud){
-    const L = peta(k, lokal), C = peta(k, cloud);
-    let B = {}; try { B = JSON.parse(localStorage.getItem(APP_PREFIX + '__base_' + k) || '{}') || {}; } catch(_) {}
-    const hasil = new Map(), konflik = [];
-    const semua = new Set([...L.keys(), ...C.keys(), ...Object.keys(B)]);
-    semua.forEach(i => {
-      const adaL = L.has(i), adaC = C.has(i), l = sidik(L.get(i)), c = sidik(C.get(i)), b = B[i] || '';
-      let v;
-      if (!b) {
-        if (adaL && adaC) { v = C.get(i); if (c !== l) konflik.push({key:k,id:i,local:L.get(i),cloud:C.get(i),at:new Date().toISOString()}); }
-        else if (adaL) v = L.get(i); else if (adaC) v = C.get(i);
-      } else if (adaL && adaC) {
-        if (l === c) v = C.get(i);
-        else if (l === b) v = C.get(i);
-        else if (c === b) v = L.get(i);
-        else { v = C.get(i); konflik.push({key:k,id:i,local:L.get(i),cloud:C.get(i),at:new Date().toISOString()}); }
-      } else if (adaL && !adaC) {
-        if (l !== b) v = L.get(i);
-      } else if (!adaL && adaC) {
-        if (c !== b) v = C.get(i);
-      }
+    const L = peta(k, lokal), C = peta(k, cloud), B = JSON.parse(localStorage.getItem(APP_PREFIX + '__base_' + k) || '{}');
+    const hasil = new Map();
+    new Set([...L.keys(), ...C.keys()]).forEach(i => {
+      const l = sidik(L.get(i)), c = sidik(C.get(i)), b = B[i] || '';
+      // pakai lokal hanya bila cloud tidak berubah sejak sinkron terakhir; bentrok = cloud menang
+      const v = (c === b && l !== b) ? L.get(i) : C.get(i);
       if (v !== undefined) hasil.set(i, v);
     });
-    if (konflik.length) {
-      try { const key=APP_PREFIX+'__conflicts'; const old=JSON.parse(localStorage.getItem(key)||'[]'); localStorage.setItem(key,JSON.stringify(old.concat(konflik).slice(-500))); } catch(_) {}
-    }
-    if (Array.isArray(cloud) || Array.isArray(lokal)) return hasil.has('*') ? hasil.get('*') : [...hasil.values()];
+    if (Array.isArray(cloud)) return hasil.has('*') ? hasil.get('*') : [...hasil.values()];
     return hasil.has('*') ? hasil.get('*') : Object.fromEntries(hasil);
   }
 
   async function flush(){
-    if (!buatClient()) {
-      state = 'error'; msg = 'SDK cloud tidak termuat (periksa koneksi internet / blokir CDN)'; paint(); return;
-    }
-    if (!cloudSiap) {
-      await hydrate();
-      if (!cloudSiap) return;
-    }
-    if (sibuk) return;
+    if (!client || !cloudSiap || sibuk) return;   // jangan upload sebelum data cloud terbaca
     const keys = antrean();
     if (!keys.length) { state = 'ok'; msg = 'Semua data tersinkron'; paint(); return; }
     sibuk = true;
-    state = 'connecting'; msg = `Mengirim ${keys.length} perubahan ke cloud...`; paint();
     try {
       const kirim = {};
       keys.forEach(k => kirim[k] = localStorage.getItem(APP_PREFIX + k));
-      const { data: awan, error: e1 } = await batasWaktu(client.from('kv_store').select('key,value').in('key', keys.map(k => APP_PREFIX + k)));
+      const { data: awan, error: e1 } = await client.from('kv_store').select('key,value').in('key', keys.map(k => APP_PREFIX + k));
       if (e1) throw e1;
-      const awanList = Array.isArray(awan) ? awan : [];
       const rows = keys.filter(k => kirim[k] !== null).map(k => {
-        const c = awanList.find(r => r.key === APP_PREFIX + k);
+        const c = awan.find(r => r.key === APP_PREFIX + k);
         let v = JSON.parse(kirim[k]);
-        if (c && c.value !== null && c.value !== undefined) v = gabung(k, v, c.value);
+        if (c && c.value !== null) v = gabung(k, v, c.value);
         return { key: APP_PREFIX + k, value: v, updated_at: new Date().toISOString() };
       });
-      if (rows.length) {
-        const { error } = await batasWaktu(client.from('kv_store').upsert(rows, { onConflict: 'key' }));
-        if (error) throw error;
-      }
+      const { error } = await client.from('kv_store').upsert(rows, { onConflict: 'key' });
+      if (error) throw error;
       const berubah = k => localStorage.getItem(APP_PREFIX + k) !== kirim[k];
       const sisa = keys.filter(berubah);
       rows.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
         let v = r.value;
         if (sisa.includes(k)) { catat(k, JSON.parse(kirim[k])); v = gabung(k, JSON.parse(localStorage.getItem(r.key)), r.value); }
-        try { localStorage.setItem(r.key, JSON.stringify(v)); } catch(_) {}
-        catat(k, r.value);
+        localStorage.setItem(r.key, JSON.stringify(v)); catat(k, r.value);
       });
       tulis++;
       simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
-      state = 'ok'; msg = antrean().length ? 'Sebagian data terkirim; melanjutkan antrean' : 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
-      retryDelay = 2000; clearTimeout(retryTimer); retryTimer = null;
+      state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
       if (antrean().length) jadwalkan();
-    } catch(e) {
-      state = 'error';
-      msg = (e && e.message ? e.message : 'Koneksi cloud gagal') + ' — data lokal aman, mencoba ulang otomatis';
-      jadwalkanUlang();
-    } finally {
-      sibuk = false; paint();
-    }
+    } catch(e) { state = 'error'; msg = e.message; }
+    sibuk = false; paint();
   }
 
-  // Setiap perubahan setelah aplikasi siap (initSelesai) selalu masuk antrean agar tidak hilang saat offline.
+  // Data bawaan yang dibuat saat aplikasi dibuka TIDAK boleh masuk antrean.
   function push(k){
-    if (!initSelesai) return;
+    if (!initSelesai || !(cloudSiap || localStorage.getItem(PERNAH))) return;
     const a = antrean(); if (!a.includes(k)) { a.push(k); simpanAntrean(a); }
-    if (buatClient() && cloudSiap) { state = 'connecting'; paint(); jadwalkan(); }
-    else { state = 'error'; msg = 'Tersimpan lokal; menunggu koneksi cloud...'; paint(); jadwalkanUlang(); }
+    if (client && cloudSiap) { state = 'connecting'; paint(); jadwalkan(); }
+    else { state = 'error'; msg = 'Belum terkirim ke cloud'; paint(); }
   }
 
   async function hydrate(){
-    if (!buatClient()) {
-      state = 'error'; msg = 'SDK cloud gagal dimuat (offline atau CDN terblokir)'; paint(); return;
-    }
-    if (memuat) return;
-    memuat = true;
+    if (!client) { paint(); return; }
     try {
-      state = 'connecting'; msg = 'Menghubungkan & memuat data cloud...'; paint();
       const awal = tulis;
-      const { data, error } = await batasWaktu(client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%'));
+      const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
       if (error) throw error;
-      if (awal !== tulis) { jadwalkanUlang(); return; }
-      const list = Array.isArray(data) ? data : [];
+      if (awal !== tulis) return;   // ada upload selesai di tengah jalan: hasil baca sudah usang
       const tertunda = antrean();
-      list.forEach(r => {
+      data.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
-        if (!tertunda.includes(k)) {
-          const raw = localStorage.getItem(r.key);
-          let nilai = r.value;
-          if (raw !== null) {
-            try { nilai = gabung(k, JSON.parse(raw), r.value); } catch(_) {}
-          }
-          try { localStorage.setItem(r.key, JSON.stringify(nilai)); } catch(_) {}
-          catat(k, r.value);
-          if (sidik(nilai) !== sidik(r.value)) {
-            const a = antrean(); if (!a.includes(k)) a.push(k); simpanAntrean(a);
-          }
-        }
+        if (!tertunda.includes(k)) { localStorage.setItem(r.key, JSON.stringify(r.value)); catat(k, r.value); }
       });
-      const cloudKeys = new Set(list.map(r => r.key.slice(APP_PREFIX.length)));
-      const lokalKeys = Object.keys(localStorage)
-        .filter(x => x.startsWith(APP_PREFIX) && !x.startsWith(APP_PREFIX+'__') && !['remember_user','mute_best_popup'].includes(x.slice(APP_PREFIX.length)))
-        .map(x => x.slice(APP_PREFIX.length));
-      const lokalSaja = lokalKeys.filter(k => !cloudKeys.has(k));
-      if (lokalSaja.length) simpanAntrean([...new Set([...antrean(), ...lokalSaja])]);
-      cloudSiap = true;
-      try { localStorage.setItem(PERNAH, '1'); } catch(_) {}
+      if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
+          .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
+      }
+      cloudSiap = true; localStorage.setItem(PERNAH, '1');
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
-      retryDelay = 2000; clearTimeout(retryTimer); retryTimer = null;
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
-      if (antrean().length) jadwalkan();
     } catch(e) {
-      state = 'error';
-      msg = 'Offline/Lokal — ' + (e && e.message ? e.message : 'cloud belum terjangkau');
-      paint();
-      jadwalkanUlang();
-    } finally {
-      memuat = false;
+      state = 'error'; msg = 'Menggunakan cache lokal'; paint();
     }
-    if (!cloudSiap) jadwalkanUlang();
   }
-
-  async function syncSekarang(){
-    clearTimeout(retryTimer); retryTimer = null; retryDelay = 2000;
-    if (!cloudSiap) await hydrate();
-    if (cloudSiap) await flush();
-  }
-
-  function mulai(){
-    initSelesai = true;
-    if (!cloudSiap) hydrate(); else flush();
-  }
-
-  window.addEventListener('online', async () => {
-    clearTimeout(retryTimer); retryTimer = null; retryDelay = 1000;
-    state = 'connecting'; msg = 'Koneksi terdeteksi; menyinkronkan ke cloud...'; paint();
-    if (!memuat && !sibuk) { if (!cloudSiap) await hydrate(); else await flush(); } else jadwalkanUlang();
-  });
-  window.addEventListener('offline', () => {
-    state = 'error'; msg = 'Offline; semua perubahan tetap disimpan lokal'; paint();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && buatClient()) { if (!cloudSiap) hydrate(); else if (antrean().length) flush(); }
-  });
-  setInterval(() => {
-    if (buatClient() && initSelesai) { if (!cloudSiap && !memuat) hydrate(); else if (cloudSiap && antrean().length && !sibuk) flush(); }
-  }, 15000);
-
-  return { klien: () => buatClient(), push, flush, hydrate, syncSekarang, paint, mulai };
+  function mulai(){ initSelesai = true; flush(); }
+  window.addEventListener('online', async () => { if (!cloudSiap) { await hydrate(); } flush(); });
+  return { klien: () => client, push, flush, hydrate, paint, mulai };
 })();
 </script>
 
@@ -616,7 +485,7 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
   </div></div>
 </div>
 
-<div id="syncBadge" onclick="SYNC.syncSekarang()" title="Klik untuk sinkronisasi manual">💾 Mode Lokal</div>
+<div id="syncBadge" onclick="SYNC.flush()">💾 Mode Lokal</div>
 
 <!-- ==================== LOGIN ==================== -->
 <div class="login-wrap" id="loginPage">
@@ -5053,64 +4922,22 @@ function simpanGantiPass(){
 }
 
 function backupJSON(){
-  try {
-    const data = {};
-    Object.keys(localStorage).filter(k => k.startsWith(APP_PREFIX) && !k.startsWith(APP_PREFIX + '__') && !k.endsWith('remember_user'))
-      .forEach(k => { try { data[k.slice(APP_PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch(_) {} });
-    const paket = { app:'HRIS PRO', schemaVersion:2, exportedAt:new Date().toISOString(), data };
-    const blob = new Blob([JSON.stringify(paket, null, 2)], {type:'application/json'});
-    const url = URL.createObjectURL(blob), a = document.createElement('a');
-    a.href = url; a.download = `Backup_HRIS_${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1500);
-    toast('✅ Backup berhasil dibuat (' + Object.keys(data).length + ' kelompok data).');
-  } catch(err) { alert('Gagal membuat backup: ' + err.message); }
-}
-function gabungRestore(lama, baru){
-  if (Array.isArray(lama) && Array.isArray(baru)) {
-    const out = lama.slice(), idx = new Map();
-    out.forEach((x,i) => { if (x && x.id !== undefined) idx.set(String(x.id),i); });
-    baru.forEach(x => {
-      if (x && x.id !== undefined && idx.has(String(x.id))) out[idx.get(String(x.id))] = x;
-      else { out.push(x); if (x && x.id !== undefined) idx.set(String(x.id),out.length-1); }
-    });
-    return out;
-  }
-  if (lama && baru && typeof lama === 'object' && typeof baru === 'object' && !Array.isArray(lama) && !Array.isArray(baru)) return Object.assign({},lama,baru);
-  return baru;
+  const data = {};
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
+  a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
 }
 function restoreJSON(e){
-  const input = e.target, f = input.files && input.files[0]; if (!f) return;
-  if (!confirm('Restore akan menggabungkan data backup dengan data pada perangkat ini. Data lokal yang tidak ada di backup tetap dipertahankan. Lanjutkan?')) { input.value=''; return; }
+  const f = e.target.files[0]; if (!f) return;
   const r = new FileReader();
   r.onload = ev => {
     try {
-      const paket = JSON.parse(ev.target.result);
-      const data = paket && paket.data && typeof paket.data === 'object' ? paket.data : paket;
-      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Struktur JSON tidak dikenali.');
-      const valid = Object.entries(data).filter(([k,v]) => /^[a-zA-Z0-9_-]{1,80}$/.test(k) && v !== undefined);
-      if (!valid.length) throw new Error('Tidak ada kelompok data yang valid.');
-      const sebelum = {};
-      valid.forEach(([k]) => { const raw=localStorage.getItem(APP_PREFIX+k); sebelum[k]=raw; });
-      try {
-        valid.forEach(([k,v]) => {
-          const raw=localStorage.getItem(APP_PREFIX+k); let lama=null;
-          try { lama=raw===null?null:JSON.parse(raw); } catch(_) {}
-          const hasil=raw===null?v:gabungRestore(lama,v);
-          localStorage.setItem(APP_PREFIX+k,JSON.stringify(hasil));
-        });
-      } catch(err) {
-        Object.entries(sebelum).forEach(([k,v]) => { if(v===null)localStorage.removeItem(APP_PREFIX+k); else localStorage.setItem(APP_PREFIX+k,v); });
-        throw err;
-      }
-      const antre = (()=>{try{return JSON.parse(localStorage.getItem(APP_PREFIX+'__outbox'))||[]}catch(_){return[]}})();
-      valid.forEach(([k])=>{if(!antre.includes(k))antre.push(k)});
-      localStorage.setItem(APP_PREFIX+'__outbox',JSON.stringify(antre));
-      alert(`Restore dan penggabungan berhasil. ${valid.length} kelompok data diproses. Halaman akan dimuat ulang.`);
-      location.reload();
-    } catch(err){ alert('Restore gagal: '+err.message+'\nFile tidak diubah.'); }
-    finally { input.value=''; }
+      const data = JSON.parse(ev.target.result);
+      Object.entries(data).forEach(([k, v]) => { if (v !== null) DB.set(k, v); });
+      alert('Restore database berhasil! Halaman akan dimuat ulang.'); location.reload();
+    } catch(err){ alert('File backup JSON tidak valid.'); }
   };
-  r.onerror=()=>{alert('File backup tidak dapat dibaca.');input.value='';};
   r.readAsText(f);
 }
 function resetSemuaData(){
