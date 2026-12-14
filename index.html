@@ -17,11 +17,12 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.4.0';
+const APP_VER = '2.4.1';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
-  let timer = null;
+  let timer = null, retryTimer = null, retryDelay = 2000;
+  const RETRY_MAX = 15000, REQUEST_TIMEOUT = 10000;
   try {
     if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL) && window.supabase) {
       client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
@@ -40,7 +41,22 @@ const SYNC = (function(){
 
   // Antrean perubahan disimpan di localStorage agar tidak hilang saat halaman dimuat ulang.
   const OUTBOX = APP_PREFIX + '__outbox', PERNAH = APP_PREFIX + '__pernahSync';
-  let tulis = 0, cloudSiap = false, initSelesai = false, sibuk = false;
+  let tulis = 0, cloudSiap = false, initSelesai = false, sibuk = false, memuat = false;
+  const jeda = ms => new Promise(r => setTimeout(r, ms));
+  const batasWaktu = (p, ms=REQUEST_TIMEOUT) => { let t; return Promise.race([p, new Promise((_,rej)=>{ t=setTimeout(()=>rej(new Error('Server cloud tidak merespons dalam '+(ms/1000)+' detik. Percobaan ulang otomatis.')),ms); })]).finally(()=>clearTimeout(t)); };
+  // Retry terpusat: jangan sampai timer habis ketika hydrate/flush masih berjalan.
+  function jadwalkanUlang(){
+    if (!navigator.onLine || !client) return;
+    clearTimeout(retryTimer);
+    const tunggu = retryDelay;
+    retryTimer = setTimeout(async()=>{
+      retryTimer = null;
+      if (!navigator.onLine) return;
+      if (memuat || sibuk) { jadwalkanUlang(); return; }
+      if (!cloudSiap) await hydrate(); else await flush();
+    }, tunggu);
+    retryDelay = Math.min(Math.round(retryDelay * 1.6), RETRY_MAX);
+  }
   const antrean = () => { try { return JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch(e){ return []; } };
   const simpanAntrean = a => localStorage.setItem(OUTBOX, JSON.stringify(a));
   function jadwalkan(){ clearTimeout(timer); timer = setTimeout(flush, 600); }
@@ -87,14 +103,15 @@ const SYNC = (function(){
   }
 
   async function flush(){
-    if (!client || !cloudSiap || sibuk) return;   // jangan upload sebelum data cloud terbaca
+    if (!client || !cloudSiap || sibuk) return;
+    if (!navigator.onLine) { state='error'; msg='Perangkat offline; perubahan tersimpan di perangkat dan menunggu koneksi'; paint(); return; }   // jangan upload sebelum data cloud terbaca
     const keys = antrean();
     if (!keys.length) { state = 'ok'; msg = 'Semua data tersinkron'; paint(); return; }
     sibuk = true;
     try {
       const kirim = {};
       keys.forEach(k => kirim[k] = localStorage.getItem(APP_PREFIX + k));
-      const { data: awan, error: e1 } = await client.from('kv_store').select('key,value').in('key', keys.map(k => APP_PREFIX + k));
+      const { data: awan, error: e1 } = await batasWaktu(client.from('kv_store').select('key,value').in('key', keys.map(k => APP_PREFIX + k))); 
       if (e1) throw e1;
       const rows = keys.filter(k => kirim[k] !== null).map(k => {
         const c = awan.find(r => r.key === APP_PREFIX + k);
@@ -102,7 +119,7 @@ const SYNC = (function(){
         if (c && c.value !== null) v = gabung(k, v, c.value);
         return { key: APP_PREFIX + k, value: v, updated_at: new Date().toISOString() };
       });
-      const { error } = await client.from('kv_store').upsert(rows, { onConflict: 'key' });
+      const { error } = await batasWaktu(client.from('kv_store').upsert(rows, { onConflict: 'key' }));
       if (error) throw error;
       const berubah = k => localStorage.getItem(APP_PREFIX + k) !== kirim[k];
       const sisa = keys.filter(berubah);
@@ -115,9 +132,10 @@ const SYNC = (function(){
       tulis++;
       simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
-      state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
+      state = 'ok'; msg = antrean().length ? 'Sebagian data terkirim; melanjutkan antrean' : 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
+      retryDelay=2000; clearTimeout(retryTimer); retryTimer=null;
       if (antrean().length) jadwalkan();
-    } catch(e) { state = 'error'; msg = e.message; }
+    } catch(e) { state = 'error'; msg = (e && e.message ? e.message : 'Koneksi cloud gagal') + ' — data lokal aman, mencoba ulang otomatis'; jadwalkanUlang(); }
     sibuk = false; paint();
   }
 
@@ -131,11 +149,15 @@ const SYNC = (function(){
 
   async function hydrate(){
     if (!client) { paint(); return; }
+    if (memuat) return;
+    if (!navigator.onLine) { state='error'; msg='Offline; memakai data lokal. Sinkronisasi dilanjutkan saat internet kembali'; paint(); return; }
+    memuat = true;
     try {
+      state='connecting'; msg='Memuat perubahan cloud...'; paint();
       const awal = tulis;
-      const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
+      const { data, error } = await batasWaktu(client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%')); 
       if (error) throw error;
-      if (awal !== tulis) return;   // ada upload selesai di tengah jalan: hasil baca sudah usang
+      if (awal !== tulis) { jadwalkanUlang(); return; }   // hasil baca usang; jadwalkan pembacaan baru
       const tertunda = antrean();
       data.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
@@ -159,14 +181,19 @@ const SYNC = (function(){
       const lokalSaja = lokalKeys.filter(k => !cloudKeys.has(k));
       if (lokalSaja.length) simpanAntrean([...new Set([...antrean(), ...lokalSaja])]);
       cloudSiap = true; localStorage.setItem(PERNAH, '1');
-      state = 'ok'; msg = 'Data cloud dimuat'; paint();
+      state = 'ok'; msg = 'Data cloud dimuat'; paint(); retryDelay=2000; clearTimeout(retryTimer); retryTimer=null;
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
+      if (antrean().length) jadwalkan();
     } catch(e) {
-      state = 'error'; msg = 'Menggunakan cache lokal'; paint();
-    }
+      state = 'error'; msg = 'Menggunakan cache lokal — ' + (e && e.message ? e.message : 'cloud belum terjangkau'); paint(); jadwalkanUlang();
+    } finally { memuat = false; }
+    if (!cloudSiap && navigator.onLine) jadwalkanUlang();
   }
-  function mulai(){ initSelesai = true; flush(); }
-  window.addEventListener('online', async () => { if (!cloudSiap) { await hydrate(); } flush(); });
+  function mulai(){ initSelesai = true; if(navigator.onLine){ if(!cloudSiap) hydrate(); else flush(); } }
+  window.addEventListener('online', async () => { clearTimeout(retryTimer); retryTimer=null; retryDelay=1000; state='connecting'; msg='Internet terdeteksi; menguji koneksi cloud...'; paint(); if (!memuat && !sibuk) { if (!cloudSiap) await hydrate(); else await flush(); } else jadwalkanUlang(); });
+  window.addEventListener('offline', () => { state='error'; msg='Offline; semua perubahan tetap disimpan lokal'; paint(); });
+  document.addEventListener('visibilitychange', () => { if(!document.hidden && navigator.onLine && client){ if(!cloudSiap) hydrate(); else if(antrean().length) flush(); } });
+  setInterval(() => { if(navigator.onLine && client && initSelesai){ if(!cloudSiap && !memuat) hydrate(); else if(cloudSiap && antrean().length && !sibuk) flush(); } }, 15000);
   return { klien: () => client, push, flush, hydrate, paint, mulai };
 })();
 </script>
