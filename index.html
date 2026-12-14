@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.3.0';
+const APP_VER = '2.4.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -40,7 +40,7 @@ const SYNC = (function(){
 
   // Antrean perubahan disimpan di localStorage agar tidak hilang saat halaman dimuat ulang.
   const OUTBOX = APP_PREFIX + '__outbox', PERNAH = APP_PREFIX + '__pernahSync';
-  let cloudSiap = false, initSelesai = false, sibuk = false;
+  let tulis = 0, cloudSiap = false, initSelesai = false, sibuk = false;
   const antrean = () => { try { return JSON.parse(localStorage.getItem(OUTBOX)) || []; } catch(e){ return []; } };
   const simpanAntrean = a => localStorage.setItem(OUTBOX, JSON.stringify(a));
   function jadwalkan(){ clearTimeout(timer); timer = setTimeout(flush, 600); }
@@ -49,7 +49,7 @@ const SYNC = (function(){
   const urut = v => Array.isArray(v) ? v.map(urut) : (v && typeof v === 'object') ? Object.fromEntries(Object.keys(v).sort().map(k => [k, urut(v[k])])) : v;
   const sidik = v => { if (v === undefined) return ''; const t = JSON.stringify(urut(v)); let h = 5381; for (let i = 0; i < t.length; i++) h = (h * 33 ^ t.charCodeAt(i)) >>> 0; return h + ':' + t.length; };
   const peta = (k, v) => {
-    if (Array.isArray(v) && v.every(x => x && typeof x === 'object' && x.id !== undefined)) return new Map(v.map(x => [k === 'payroll_runs' ? x.periode + '|' + x.nip : String(x.id), x]));
+    if (Array.isArray(v) && v.every(x => x && typeof x === 'object' && x.id !== undefined)) return new Map(v.map(x => [k === 'payroll_runs' ? x.periode + '|' + (x.nik || x.nip) : String(x.id), x]));
     if (v && typeof v === 'object' && !Array.isArray(v)) return new Map(Object.entries(v));
     return new Map([['*', v]]);
   };
@@ -86,8 +86,15 @@ const SYNC = (function(){
       const { error } = await client.from('kv_store').upsert(rows, { onConflict: 'key' });
       if (error) throw error;
       const berubah = k => localStorage.getItem(APP_PREFIX + k) !== kirim[k];
-      rows.forEach(r => { const k = r.key.slice(APP_PREFIX.length); if (!berubah(k)) { localStorage.setItem(r.key, JSON.stringify(r.value)); catat(k, r.value); } });
-      simpanAntrean(antrean().filter(k => !keys.includes(k) || berubah(k)));
+      const sisa = keys.filter(berubah);
+      rows.forEach(r => {
+        const k = r.key.slice(APP_PREFIX.length);
+        let v = r.value;
+        if (sisa.includes(k)) { catat(k, JSON.parse(kirim[k])); v = gabung(k, JSON.parse(localStorage.getItem(r.key)), r.value); }
+        localStorage.setItem(r.key, JSON.stringify(v)); catat(k, r.value);
+      });
+      tulis++;
+      simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
       state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
       if (antrean().length) jadwalkan();
     } catch(e) { state = 'error'; msg = e.message; }
@@ -105,8 +112,10 @@ const SYNC = (function(){
   async function hydrate(){
     if (!client) { paint(); return; }
     try {
+      const awal = tulis;
       const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
       if (error) throw error;
+      if (awal !== tulis) return;   // ada upload selesai di tengah jalan: hasil baca sudah usang
       const tertunda = antrean();
       data.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
@@ -4212,7 +4221,9 @@ function prosesImport(){
     const nip = String(r.NIP || r.nip || '').trim();
     const nik = String(r.NIK || r.nik || '').trim();
     const nama = String(r.Nama || r.nama || '').trim();
-    if (!nip || !nama || list.some(x => x.nip === nip)){ skip++; return; }
+    const lama = nikKtp(nik) && list.find(x => nikKtp(x.nik) === nikKtp(nik));
+    if (lama && nip && lama.nip !== nip && !list.some(x => x.nip === nip)) lama.nip = nip;
+    if (lama || !nip || !nama || list.some(x => x.nip === nip)){ skip++; return; }
     list.push({
       id: uid(), nip, nik: nik || '-', nama, jk: String(r.JK || 'L').toUpperCase().startsWith('P') ? 'P' : 'L',
       tempatLahir: r.Tempat_Lahir || '', tglLahir: formatExcelDate(r.Tanggal_Lahir), agama: r.Agama || '', statusNikah: r.Status_Nikah || '',
@@ -5204,9 +5215,17 @@ function exportPayrollXLS(group){
 
 // ==================== SLIP GAJI SAYA (ESS KARYAWAN) ====================
 const normNip = v => String(v ?? '').trim().toUpperCase().replace(/^0+/, '');
+const nikKtp = v => { const t = String(v ?? '').replace(/\D/g, ''); return t.length === 16 ? t : ''; };
+// NIK KTP diutamakan; NIP hanya cadangan bila salah satu sisi belum punya NIK
+function orangSama(a, r){
+  const x = nikKtp(a.nik), y = nikKtp(r.nik);
+  if (x && y) return x === y;
+  return normNip(a.nip) !== '' && normNip(a.nip) === normNip(r.nip);
+}
 function slipMilikSaya(r){
   const a = DB.get('karyawan', []).find(x => String(x.id) === String(currentUser.karyawanId));
-  return String(r.karId) === String(currentUser.karyawanId) || (!!a && normNip(a.nip) !== '' && normNip(a.nip) === normNip(r.nip));
+  if (a && nikKtp(a.nik) && nikKtp(r.nik)) return orangSama(a, r);
+  return String(r.karId) === String(currentUser.karyawanId) || (!!a && orangSama(a, r));
 }
 
 function renderSlipSaya(){
@@ -5419,7 +5438,7 @@ window.addEventListener('DOMContentLoaded', () => {
 (function(){
 const num = v => +v || 0, f = v => num(v).toLocaleString('id-ID');
 const HARI = ['23','24','25','26','27','28','29','30','31',...Array.from({length:22},(_,i)=>String(i+1))];
-const KOL = ['PeriodeGaji','KodeKaryawan','NamaKaryawan','Bagian','Departemen','Jabatan','Shift','HK_Normal','Gaji Pokok','T M K','T Khusus','T Jabatan','FOT','P Hadir','Pot_%','P_Hadir','P Malam','KM','P_Malam','Total Gaji','USP(K)','Sisa Cicilan USP(K)','Simpanan_Wajib','Konsumsi','Emergency','Sisa Cicilan Emg','BPJSTk','BPJSKes','Potongan Serikat','Serikat Pekerja','Pot_M','Lain-2','Sisa Potongan Lain-2','Pinj Bank','Total Potongan','Gaji Bersih',...HARI];
+const KOL = ['No e-Ktp','PeriodeGaji','KodeKaryawan','NamaKaryawan','Bagian','Departemen','Jabatan','Shift','HK_Normal','Gaji Pokok','T M K','T Khusus','T Jabatan','FOT','P Hadir','Pot_%','P_Hadir','P Malam','KM','P_Malam','Total Gaji','USP(K)','Sisa Cicilan USP(K)','Simpanan_Wajib','Konsumsi','Emergency','Sisa Cicilan Emg','BPJSTk','BPJSKes','Potongan Serikat','Serikat Pekerja','Pot_M','Lain-2','Sisa Potongan Lain-2','Pinj Bank','Total Potongan','Gaji Bersih',...HARI];
 
 window.imporUpah = async function(input){
   const file = input.files[0]; input.value = ''; if (!file) return;
@@ -5428,39 +5447,51 @@ window.imporUpah = async function(input){
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
     const kurang = KOL.filter(k => !rows[0] || !(k in rows[0]));
     if (kurang.length) return alert('Kolom tidak ditemukan: ' + kurang.join(', '));
-    const kar = new Map(DB.get('karyawan', []).map(a => [normNip(a.nip), a]));
+    const kar = DB.get('karyawan', []);
+    const rilis = confirm('Langsung rilis slip ke akun karyawan?\nOK = rilis, Batal = simpan sebagai draft');
     const runs = DB.get('payroll_runs', []);
-    let masuk = 0, kunci = 0, asing = [], salah = 0, periode = '';
+    let masuk = 0, tanpaNik = 0, asing = [], salah = 0, periode = '';
     rows.forEach(d => {
       const m = String(d.PeriodeGaji).match(/^(\d{1,2})\/(\d{4})$/), nip = String(d.KodeKaryawan).trim();
       if (!m || !nip) { salah++; return; }
       periode = m[2] + '-' + m[1].padStart(2,'0');
-      const i = runs.findIndex(r => r.periode === periode && String(r.nip).trim() === nip);
-      if (i >= 0 && runs[i].authorized) { kunci++; return; }
-      const a = kar.get(normNip(nip)); if (!a) asing.push(nip);
+      const nik = nikKtp(d['No e-Ktp']), org = { nik, nip };
+      if (!nik) tanpaNik++;
+      // periode yang sama diganti; bulan lain tidak disentuh
+      const i = runs.findIndex(r => r.periode === periode && orangSama(org, r));
+      const a = (nik && kar.find(k => nikKtp(k.nik) === nik)) || kar.find(k => orangSama(k, org));
+      if (!a) asing.push(nip);
       // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
       const x = {}; KOL.forEach(k => x[k] = d[k]);
       const bpjs = num(d.BPJSTk) + num(d.BPJSKes), absen = num(d.Pot_M);
-      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip,
+      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip, nik,
         nama:d.NamaKaryawan, dept:d.Departemen, bagian:d.Bagian, jabatan:d.Jabatan, bank:a?.bank || '', rek:a?.rek || '',
         hadir:num(d.HK_Normal), telat:0, alpa:0, jamLembur:0, upahLembur:0, gapok:num(d['Gaji Pokok']),
         tunjJab:num(d['T Jabatan']), tunjTetap:num(d['T M K'])+num(d['T Khusus'])+num(d.FOT), bonus:num(d.P_Hadir)+num(d.P_Malam),
         potAbsen:absen, potBpjs:bpjs, potPph:0, potLain:num(d['Total Potongan'])-bpjs-absen,
         totalPendapatan:num(d['Total Gaji']), totalPotongan:num(d['Total Potongan']), gajiBersih:num(d['Gaji Bersih']),
-        catatan:'', authorized:false, authorizedBy:'', authorizedAt:'', x };
+        catatan:'', authorized:rilis, authorizedBy: rilis ? currentUser.nama : '', authorizedAt: rilis ? todayStr() : '', x };
+      delete x['No e-Ktp'];
       if (i >= 0) runs[i] = o; else runs.push(o);
       masuk++;
     });
     DB.set('payroll_runs', runs);
-    addLog('Impor Excel Upah', `${masuk} slip, ${kunci} terkunci`);
+    addLog('Impor Excel Upah', `${periode}: ${masuk} slip${rilis ? ' (dirilis)' : ''}`);
+    await SYNC.flush();
+    const belum = (localStorage.getItem(APP_PREFIX + '__outbox') || '').includes('payroll_runs');
     if (periode) document.getElementById('sec-payroll_jabatan').dataset.periode = periode;
     renderPayrollSection('jabatan');
-    alert(`${masuk} slip diimpor (draft).\n${kunci} dilewati karena sudah diotorisasi.\n${asing.length} NIP tidak ada di Database Karyawan${asing.length ? ' (' + asing.slice(0,8).join(', ') + ')' : ''}.\n${salah} baris tanpa periode/NIP.`);
+    alert(`${masuk} slip diimpor (${rilis ? 'sudah dirilis' : 'draft'}).\n${asing.length} orang tidak ada di Database Karyawan${asing.length ? ' (NIP ' + asing.slice(0,8).join(', ') + ')' : ''}.\n${tanpaNik} tanpa NIK 16 digit.\n${salah} baris tanpa periode/NIP.\n${belum ? '⚠ BELUM terkirim ke cloud, cek koneksi.' : '☁ Tidak ada antrean kirim.'}`);
   } catch(e) { alert('Gagal impor: ' + e.message); }
 };
 
 const render0 = window.renderPayrollSection;
 window.renderPayrollSection = function(group){
+  const s0 = document.getElementById('sec-payroll_' + group);
+  if (s0 && !s0.dataset.periode) {
+    const p = DB.get('payroll_runs', []).filter(r => r.group === group).map(r => r.periode).sort().pop();
+    if (p) s0.dataset.periode = p;
+  }
   render0(group);
   if (group !== 'jabatan') return;
   const c = document.getElementById('sec-payroll_jabatan');
