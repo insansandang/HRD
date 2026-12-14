@@ -2353,6 +2353,7 @@ function siapkanNotifikasi(){
 }
 
 function bootApp(){
+  try { const ks = karyawanSaya(); if (ks && String(currentUser.karyawanId) !== String(ks.id)) currentUser.karyawanId = ks.id; } catch(e) {}
   siapkanNotifikasi();
   document.getElementById('loginPage').style.display = 'none';
   document.getElementById('appShell').style.display = 'block';
@@ -2400,6 +2401,7 @@ function segarkanAkses(){
     const fresh = DB.get('users', []).find(u => u.id === currentUser.id && u.active);
     if (fresh) {
       currentUser = fresh;
+      try { const ks = karyawanSaya(); if (ks && String(currentUser.karyawanId) !== String(ks.id)) currentUser.karyawanId = ks.id; } catch(e) {}
       const tr = document.getElementById('topRole'); if (tr) tr.textContent = fresh.role;
     }
     if (sigAksesSekarang() === sigAkses) return;
@@ -5014,7 +5016,7 @@ function generatePayrollPeriode(group){
 
   let created = 0, skippedAuth = 0;
   emps.forEach(a => {
-    const existingIdx = runs.findIndex(r => r.group === group && r.periode === periode && String(r.karId) === String(a.id));
+    const existingIdx = runs.findIndex(r => r.group === group && r.periode === periode && orangSama(a, r));
     if (existingIdx >= 0 && runs[existingIdx].authorized){
       skippedAuth++;
       return; // jangan timpa slip yang sudah diotorisasi
@@ -5049,6 +5051,7 @@ function generatePayrollPeriode(group){
       periode,
       karId: a.id,
       nip: a.nip,
+      nik: nikKtp(a.nik),
       nama: a.nama,
       dept: a.dept || '',
       bagian: a.bagian || '',
@@ -5250,18 +5253,75 @@ function exportPayrollXLS(group){
 // ==================== SLIP GAJI SAYA (ESS KARYAWAN) ====================
 const normNip = v => String(v ?? '').trim().toUpperCase().replace(/^0+/, '');
 const nikKtp = v => { const t = String(v ?? '').replace(/\D/g, ''); return t.length === 16 ? t : ''; };
-// NIK KTP diutamakan; NIP hanya cadangan bila salah satu sisi belum punya NIK
+// ===== IDENTITAS KARYAWAN: NIK (KTP) = KUNCI UTAMA =====
+// true/false bila kedua NIK valid (16 digit), null bila salah satu belum punya NIK valid.
+// Excel hanya menyimpan 15 digit signifikan, sehingga digit ke-16 sering berubah jadi 0 → ditoleransi.
+function nikSama(x, y){
+  x = nikKtp(x); y = nikKtp(y);
+  if (!x || !y) return null;
+  if (x === y) return true;
+  return x.slice(0,15) === y.slice(0,15) && (x[15] === '0' || y[15] === '0');
+}
+// Urutan: (1) NIK sama → cocok; (2) id internal karyawan sama (karId, tidak pernah berubah) → cocok;
+// (3) kedua NIK valid tapi beda → bukan orang yang sama; (4) NIP hanya cadangan bila NIK belum lengkap.
 function orangSama(a, r){
-  const x = nikKtp(a.nik), y = nikKtp(r.nik);
-  if (x && y) return x === y;
+  const n = nikSama(a.nik, r.nik);
+  if (n === true) return true;
+  if (a.id != null && r.karId != null && String(a.id) === String(r.karId)) return true;
+  if (n === false) return false;
   return normNip(a.nip) !== '' && normNip(a.nip) === normNip(r.nip);
 }
+// Data karyawan milik akun yang sedang login. Tidak bergantung penuh pada karyawanId / NIP lama.
+function karyawanSaya(){
+  if (!currentUser) return null;
+  const kars = DB.get('karyawan', []);
+  if (currentUser.karyawanId != null) {
+    const a = kars.find(x => String(x.id) === String(currentUser.karyawanId));
+    if (a) return a;
+  }
+  const un = String(currentUser.username || '').trim(), nk = nikKtp(un);
+  const tunggal = arr => arr.length === 1 ? arr[0] : null;
+  return (nk && tunggal(kars.filter(x => nikSama(x.nik, nk) === true)))
+    || (normNip(un) !== '' && tunggal(kars.filter(x => normNip(x.nip) === normNip(un))))
+    || (currentUser.nama && tunggal(kars.filter(x => String(x.nama || '').trim().toLowerCase() === String(currentUser.nama).trim().toLowerCase())))
+    || null;
+}
 function slipMilikSaya(r){
-  const a = DB.get('karyawan', []).find(x => String(x.id) === String(currentUser.karyawanId));
-  if (a && nikKtp(a.nik) && nikKtp(r.nik)) return orangSama(a, r);
-  return String(r.karId) === String(currentUser.karyawanId) || (!!a && orangSama(a, r));
+  const a = karyawanSaya();
+  if (a) return orangSama(a, r);
+  return currentUser.karyawanId != null && String(r.karId) === String(currentUser.karyawanId);
+}
+// Rapikan relasi slip → karyawan berdasarkan NIK: karId, NIP, dan NIK slip disamakan dengan data karyawan terkini.
+function relinkPayroll(){
+  const kars = DB.get('karyawan', []); if (!kars.length) return 0;
+  const runs = DB.get('payroll_runs', []); let ubah = 0;
+  runs.forEach(r => {
+    const a = kars.find(k => nikSama(k.nik, r.nik) === true)
+      || kars.find(k => r.karId != null && String(k.id) === String(r.karId))
+      || kars.find(k => orangSama(k, r));
+    if (!a) return;
+    const nik = nikKtp(a.nik);
+    if (String(r.karId) !== String(a.id)) { r.karId = a.id; ubah++; }
+    if (a.nip && r.nip !== a.nip) { r.nip = a.nip; ubah++; }
+    if (nik && r.nik !== nik) { r.nik = nik; ubah++; }
+  });
+  if (ubah) DB.set('payroll_runs', runs);
+  return ubah;
 }
 
+function infoSlipKosong(cocok){
+  const semua = DB.get('payroll_runs', []).filter(r => r.authorized === true).length;
+  const a = karyawanSaya();
+  if (!a) return 'Akun Anda belum terhubung ke data karyawan. Hubungi HRD.';
+  if (cocok > 0) return 'Belum ada slip gaji yang diotorisasi untuk akun Anda pada tahun ini.';
+  if (!semua) return 'Belum ada slip gaji yang dirilis, atau data terbaru belum terunduh dari cloud.';
+  if (!nikKtp(a.nik)) return 'NIK (KTP) Anda belum terisi 16 digit di Profil Karyawan, sehingga slip tidak dapat dicocokkan. Hubungi HRD untuk melengkapinya.';
+  return 'Ada slip yang sudah dirilis, tetapi belum ada yang cocok dengan NIK Anda. Hubungi HRD untuk memeriksa NIK Anda.';
+}
+async function muatUlangSlip(){
+  try { await SYNC.flush(); await SYNC.hydrate(); } catch(e) {}
+  renderSlipSaya();
+}
 function renderSlipSaya(){
   if (!currentUser) return;
   const allAuthorized = DB.get('payroll_runs', [])
@@ -5292,7 +5352,7 @@ function renderSlipSaya(){
     <td class="text-end fw-extrabold text-success">${rp(r.gajiBersih)}</td>
     <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div></td>
     <td class="text-end"><button class="btn btn-sm btn-primary-c" onclick="lihatSlipGajiModal('${r.id}')"><i class="bi bi-eye me-1"></i> Lihat &amp; Cetak Slip</button></td>
-  </tr>`).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">Belum ada slip gaji yang diotorisasi untuk akun Anda pada periode ini.</td></tr>';
+  </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">${esc(infoSlipKosong(allAuthorized.length))}<div class="mt-2"><button class="btn btn-sm btn-outline-primary" onclick="muatUlangSlip()"><i class="bi bi-arrow-repeat me-1"></i> Muat Ulang Data</button></div></td></tr>`;
 }
 
 function buildSlipGajiHTML(r){
@@ -5500,7 +5560,7 @@ window.imporUpah = async function(input){
       // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
       const x = {}; KOL.forEach(k => x[k] = d[k]);
       const bpjs = num(d.BPJSTk) + num(d.BPJSKes), absen = num(d.Pot_M);
-      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip, nik,
+      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip: a && a.nip ? a.nip : nip, nik: (a && nikKtp(a.nik)) || nik,
         nama:d.NamaKaryawan, dept:d.Departemen, bagian:d.Bagian, jabatan:d.Jabatan, bank:a?.bank || '', rek:a?.rek || '',
         hadir:num(d.HK_Normal), telat:0, alpa:0, jamLembur:0, upahLembur:0, gapok:num(d['Gaji Pokok']),
         tunjJab:num(d['T Jabatan']), tunjTetap:num(d['T M K'])+num(d['T Khusus'])+num(d.FOT), bonus:num(d.P_Hadir)+num(d.P_Malam),
@@ -5523,6 +5583,7 @@ window.imporUpah = async function(input){
 
 const render0 = window.renderPayrollSection;
 window.renderPayrollSection = function(group){
+  try { if (canAccess('payroll_' + group, 'e')) relinkPayroll(); } catch(e) { console.warn('relinkPayroll', e); }
   const s0 = document.getElementById('sec-payroll_' + group);
   if (s0 && !s0.dataset.periode) {
     const p = DB.get('payroll_runs', []).filter(r => r.group === group).map(r => r.periode).sort().pop();
