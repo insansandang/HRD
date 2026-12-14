@@ -577,6 +577,64 @@ body{background:radial-gradient(circle at 8% 4%,#E1E9FF 0,transparent 32%),radia
 }
 </style>
 
+
+<style id="hris-readable-theme-refresh">
+/* Tampilan lebih jelas dan tema mengikuti pilihan pengguna. */
+:root{--hris-ink:#24324b;--hris-muted:#52627b;--hris-panel:#fff}
+body{font-size:15.5px!important;line-height:1.55;color:var(--hris-ink)!important}
+.sidebar{background:linear-gradient(180deg,var(--navy),var(--navy-2))!important}
+.sidebar-brand .ico{border-color:rgba(255,255,255,.8)!important}
+.nav-sec{font-size:12px!important;letter-spacing:.8px!important;color:rgba(255,255,255,.72)!important}
+.nav-link-c{font-size:14.5px!important;font-weight:600!important;line-height:1.45;padding:12px 14px!important}
+.nav-link-c i{font-size:18px!important}
+.sidebar-brand .txt b{font-size:16px!important}
+.sidebar-brand .txt small{font-size:11.5px!important}
+.topbar .title{font-size:19px!important;font-weight:800!important}
+.panel-head h6,.panel-head h5{font-size:16.5px!important;line-height:1.4}
+.panel-body{font-size:15px!important;line-height:1.55}
+.stat-card .lbl{font-size:12px!important;line-height:1.4;letter-spacing:.35px!important;font-weight:700!important}
+.stat-card .val{font-size:25px!important;font-weight:800!important}
+.stat-card .sub{font-size:12.5px!important}
+.table{font-size:14px!important}
+.table thead th{font-size:13.5px!important;font-weight:800!important;line-height:1.4;vertical-align:middle}
+.table tbody td{font-size:14px!important;line-height:1.45;vertical-align:middle}
+.form-label,label{font-size:14px!important;font-weight:650}
+.form-control,.form-select,.form-check-label{font-size:14.5px!important;min-height:42px}
+textarea.form-control{min-height:90px}
+.btn,.dropdown-item{font-size:14px!important}
+.badge,.nav-badge-notif{font-size:12px!important}
+.text-muted,.small,.form-text{font-size:13px!important}
+/* Warna komponen utama mengikuti tema aktif, bukan warna statis. */
+body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),radial-gradient(circle at 95% 18%,var(--t-lt2),transparent 30%),linear-gradient(145deg,var(--t-bg1),var(--t-bg2) 58%,var(--t-bg3)) fixed!important}
+.topbar{border-color:color-mix(in srgb,var(--gold) 24%,white)!important}
+.topbar .title,.panel-head h6{color:var(--navy)!important}
+.panel{border-top:3px solid color-mix(in srgb,var(--gold) 68%,white)!important}
+.panel-head{background:linear-gradient(100deg,var(--t-lt1),var(--t-lt2))!important}
+.panel-head h6 i{color:var(--gold)!important}
+.table thead th{background:linear-gradient(100deg,var(--navy),var(--teal))!important}
+.btn-primary-c{background:linear-gradient(135deg,var(--navy),var(--teal))!important}
+.modal-header{background:linear-gradient(110deg,var(--navy),var(--teal))!important}
+.theme-help{font-size:13.5px;color:var(--hris-muted);line-height:1.5}
+.theme-preset-card{width:100%;min-height:82px;padding:10px 11px;border:1px solid #dce4f1;border-radius:13px;background:#fff;color:#26344d;text-align:left;display:flex;flex-direction:column;justify-content:center;gap:6px;box-shadow:0 3px 10px rgba(25,45,80,.06);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+.theme-preset-card:hover{transform:translateY(-2px);border-color:var(--gold);box-shadow:0 7px 16px rgba(25,45,80,.12)}
+.theme-preset-card.selected{border:2px solid var(--teal);background:linear-gradient(135deg,#fff,var(--t-lt1));box-shadow:0 0 0 3px color-mix(in srgb,var(--teal) 15%,transparent)}
+.theme-swatch-row{display:flex;gap:5px}
+.theme-swatch-row i{display:block;width:22px;height:22px;border-radius:7px;border:1px solid rgba(20,35,55,.12)}
+.theme-preset-name{font-size:13px;font-weight:800;line-height:1.25}
+.theme-preset-check{font-size:11px;color:var(--teal);font-weight:700}
+@media(max-width:767px){
+ body{font-size:15px!important}
+ .nav-link-c{font-size:15px!important;padding:13px 14px!important}
+ .topbar .title{font-size:17px!important}
+ .panel-head h6,.panel-head h5{font-size:15.5px!important}
+ .table{font-size:13px!important}
+ .table thead th,.table tbody td{font-size:13px!important;padding:9px 8px!important}
+ .stat-card .val{font-size:22px!important}
+ .form-control,.form-select{font-size:14px!important}
+}
+@media(max-width:420px){.theme-preset-card{min-height:78px;padding:8px}.theme-preset-name{font-size:12px}.theme-swatch-row i{width:19px;height:19px}}
+</style>
+
 </head>
 <body>
 <div class="modal fade" id="modalPengumuman" tabindex="-1">
@@ -1401,6 +1459,7 @@ body{background:radial-gradient(circle at 8% 4%,#E1E9FF 0,transparent 32%),radia
           <div class="panel">
             <div class="panel-head"><h6><i class="bi bi-palette-fill me-1"></i> Tampilan &amp; Warna Tema</h6></div>
             <div class="panel-body">
+              <p class="theme-help mb-2">Pilih salah satu dari 15 kombinasi warna, atau buat kombinasi sendiri melalui pemilih warna di bawah.</p>
               <div class="row g-2 mb-3" id="temaPresets"></div>
               <div class="row g-2 mb-3">
                 <div class="col-4"><label class="form-label">Warna Utama</label><input type="color" class="form-control form-control-color w-100" id="temaP" oninput="temaCustom()"></div>
@@ -5057,7 +5116,15 @@ const TEMA_PRESETS = [
   { id:'sky', name:'Sky Blue', p:'#234E7C', a:'#2570BF', b:'#BFDCF5' },
   { id:'bubble', name:'Bubblegum', p:'#7A2E5D', a:'#BC3579', b:'#F3C5DD' },
   { id:'lemon', name:'Lemon Butter', p:'#5C4A1E', a:'#8C6200', b:'#F2E2A6' },
-  { id:'graphite', name:'Graphite Cloud', p:'#2F3645', a:'#4F5D7A', b:'#CDD2DC' }
+  { id:'graphite', name:'Graphite Cloud', p:'#2F3645', a:'#4F5D7A', b:'#CDD2DC' },
+  { id:'ocean', name:'Ocean Turquoise', p:'#075985', a:'#06B6D4', b:'#CFFAFE' },
+  { id:'coral', name:'Coral Bloom', p:'#9F2855', a:'#F05D7A', b:'#FFE0E7' },
+  { id:'royal', name:'Royal Indigo', p:'#312E81', a:'#6366F1', b:'#E0E7FF' },
+  { id:'emerald', name:'Emerald Garden', p:'#065F46', a:'#10B981', b:'#D1FAE5' },
+  { id:'sunset', name:'Tropical Sunset', p:'#9A3412', a:'#F97316', b:'#FFEDD5' },
+  { id:'ruby', name:'Ruby Red', p:'#881337', a:'#E11D48', b:'#FFE4E6' },
+  { id:'aqua', name:'Aqua Lagoon', p:'#155E75', a:'#14B8A6', b:'#CCFBF1' },
+  { id:'gold', name:'Golden Sand', p:'#854D0E', a:'#EAB308', b:'#FEF3C7' }
 ];
 function temaAktif(){ const t = DB.get('tema', null); return (t && (t.id === 'custom' || TEMA_PRESETS.some(x => x.id === t.id))) ? t : TEMA_PRESETS[0]; }
 const hexRgb = h => { const n = parseInt(h.replace('#',''),16); return [(n>>16)&255,(n>>8)&255,n&255]; };
@@ -5091,16 +5158,15 @@ function renderTemaPresets(){
   document.getElementById('temaA').value = cur.a;
   document.getElementById('temaB').value = cur.b;
   document.getElementById('temaPresets').innerHTML = TEMA_PRESETS.map(t =>
-    `<div class="col-6"><div class="p-2 rounded-3 bg-white border d-flex align-items-center gap-2" style="cursor:pointer" onclick="pilihTemaPreset('${t.id}')">
-      <span style="width:18px;height:18px;border-radius:50%;background:${t.p}"></span>
-      <span style="width:18px;height:18px;border-radius:50%;background:${t.a}"></span>
-      <small class="fw-bold">${t.name}</small>
-    </div></div>`
+    `<div class="col-6 col-md-4"><button type="button" class="theme-preset-card ${cur.id === t.id ? 'selected' : ''}" aria-label="Pilih tema ${t.name}" aria-pressed="${cur.id === t.id}" onclick="pilihTemaPreset('${t.id}')">
+      <span class="theme-swatch-row"><i style="background:${t.p}"></i><i style="background:${t.a}"></i><i style="background:${t.b}"></i></span>
+      <span class="theme-preset-name">${t.name}</span><span class="theme-preset-check">${cur.id === t.id ? '✓ Aktif' : 'Pilih tema'}</span>
+    </button></div>`
   ).join('');
 }
-function pilihTemaPreset(id){ const t = TEMA_PRESETS.find(x => x.id === id); if (!t) return; applyTema(t.p, t.a, t.b); renderTemaPresets(); DB.set('tema', t); }
+function pilihTemaPreset(id){ const t = TEMA_PRESETS.find(x => x.id === id); if (!t) return; applyTema(t.p, t.a, t.b); DB.set('tema', t); renderTemaPresets(); }
 function temaCustom(){ applyTema(document.getElementById('temaP').value, document.getElementById('temaA').value, document.getElementById('temaB').value); }
-function temaSimpan(){ DB.set('tema', { id:'custom', name:'Kustom', p:document.getElementById('temaP').value, a:document.getElementById('temaA').value, b:document.getElementById('temaB').value }); toast('✅ Tema disimpan.'); }
+function temaSimpan(){ DB.set('tema', { id:'custom', name:'Kustom', p:document.getElementById('temaP').value, a:document.getElementById('temaA').value, b:document.getElementById('temaB').value }); renderTemaPresets(); toast('✅ Tema kustom disimpan.'); }
 function temaReset(){ pilihTemaPreset('lavender'); toast('✅ Tema dikembalikan ke bawaan.'); }
 
 // ==================== 10. EVALUASI KINERJA & POPUP KARYAWAN TERBAIK ====================
