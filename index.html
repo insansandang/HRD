@@ -95,6 +95,7 @@ const SYNC = (function(){
       });
       tulis++;
       simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
+      try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
       state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
       if (antrean().length) jadwalkan();
     } catch(e) { state = 'error'; msg = e.message; }
@@ -127,6 +128,7 @@ const SYNC = (function(){
       }
       cloudSiap = true; localStorage.setItem(PERNAH, '1');
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
+      try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
     } catch(e) {
       state = 'error'; msg = 'Menggunakan cache lokal'; paint();
     }
@@ -1944,47 +1946,43 @@ function orderedMenus(role){
   return [...MENU_CATALOG].sort((a, b) => pos(a.id) - pos(b.id));
 }
 
-function seedDatabase(){
+// Melengkapi entri hak akses yang belum ada pada setiap role (aman dipanggil berulang kali).
+// Dipanggil saat start, setelah data cloud diunduh, dan saat canAccess menemukan menu tanpa entri.
+let rolesDilengkapi = false;
+function lengkapiRoles(){
   let roles = DB.get('roles', null);
-  if (!roles) {
-    roles = DEFAULT_ROLES;
-    DB.set('roles', roles);
-  } else {
-    let changed = false;
-    if (!roles['Kepala Seksi']) { roles['Kepala Seksi'] = DEFAULT_ROLES['Kepala Seksi']; changed = true; }
-    if (!roles['Kepala Bagian']) { roles['Kepala Bagian'] = DEFAULT_ROLES['Kepala Bagian']; changed = true; }
-    Object.keys(roles).forEach(r => {
-      if (!roles[r].absensi) { roles[r].absensi = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(r) ? {v:0,c:0,e:0,d:0} : {v:1,c:1,e:1,d:r==='Super Admin'?1:0}; changed = true; }
-      if (!roles[r].cuti) { roles[r].cuti = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(r) ? {v:0,c:0,e:0,d:0} : {v:1,c:1,e:1,d:r==='Super Admin'?1:0}; changed = true; }
-      if (!roles[r].kinerja) { roles[r].kinerja = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(r) ? {v:1,c:0,e:0,d:0} : {v:1,c:1,e:1,d:r==='Super Admin'?1:0}; changed = true; }
-      if (!roles[r].cutisaya) {
-        roles[r].cutisaya = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(r) ? {v:1,c:1,e:r!=='Karyawan'?1:0,d:0} : {v:0,c:0,e:0,d:0};
-        changed = true;
-      }
-    });
-    if (changed) DB.set('roles', roles);
+  if (!roles || typeof roles !== 'object') {
+    roles = JSON.parse(JSON.stringify(DEFAULT_ROLES));
+    DB.set('roles', roles); rolesDilengkapi = true;
+    return roles;
   }
+  let changed = false;
+  const ESS = ['Karyawan','Kepala Seksi','Kepala Bagian'];
+  ['Kepala Seksi','Kepala Bagian','Payroll Jabatan','Payroll Operator'].forEach(n => {
+    if (!roles[n] && DEFAULT_ROLES[n]) { roles[n] = JSON.parse(JSON.stringify(DEFAULT_ROLES[n])); changed = true; }
+  });
+  Object.keys(roles).forEach(n => {
+    const r = roles[n] || (roles[n] = {});
+    const sa = n === 'Super Admin', adm = sa || n === 'Admin HRD', ess = ESS.includes(n), view = n === 'Viewer / Manajemen';
+    const Z = () => ({v:0,c:0,e:0,d:0});
+    // utamakan nilai bawaan role sistem (mis. role "Payroll Jabatan" punya akses penuh ke menunya), baru fallback ke aturan umum
+    const isi = (id, p) => { if (!r[id]) { const d = DEFAULT_ROLES[n] && DEFAULT_ROLES[n][id]; r[id] = d ? {...d} : p; changed = true; } };
+    isi('absensi',  ess ? Z() : {v:1,c:1,e:1,d:sa?1:0});
+    isi('cuti',     ess ? Z() : {v:1,c:1,e:1,d:sa?1:0});
+    isi('kinerja',  ess ? {v:1,c:0,e:0,d:0} : {v:1,c:1,e:1,d:sa?1:0});
+    isi('cutisaya', ess ? {v:1,c:1,e:n!=='Karyawan'?1:0,d:0} : Z());
+    isi('idcard',   {v:adm?1:0,c:adm?1:0,e:adm?1:0,d:adm?1:0});
+    isi('pengumuman', {v:1,c:adm?1:0,e:adm?1:0,d:adm?1:0});
+    isi('slipsaya', {v:ess?1:0,c:0,e:0,d:0});
+    isi('payroll_jabatan',  sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
+    isi('payroll_operator', sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
+  });
+  if (changed) { DB.set('roles', roles); rolesDilengkapi = true; }
+  return roles;
+}
 
-  if (Object.values(roles).some(r => !r.idcard)) {
-    Object.keys(roles).forEach(n => { if (!roles[n].idcard) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].idcard = {v:x,c:x,e:x,d:x}; } });
-    DB.set('roles', roles);
-  }
-  if (Object.values(roles).some(r => !r.pengumuman)) {
-    Object.keys(roles).forEach(n => { if (!roles[n].pengumuman) { const x = ['Super Admin','Admin HRD'].includes(n) ? 1 : 0; roles[n].pengumuman = {v:1,c:x,e:x,d:x}; } });
-    DB.set('roles', roles);
-  }
-  if (!roles['Payroll Jabatan'] || !roles['Payroll Operator'] || Object.values(roles).some(r => !r.slipsaya || !r.payroll_jabatan || !r.payroll_operator)) {
-    if (!roles['Payroll Jabatan']) roles['Payroll Jabatan'] = DEFAULT_ROLES['Payroll Jabatan'];
-    if (!roles['Payroll Operator']) roles['Payroll Operator'] = DEFAULT_ROLES['Payroll Operator'];
-    Object.keys(roles).forEach(n => {
-      const isEss = ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(n);
-      if (!roles[n].slipsaya) roles[n].slipsaya = { v: isEss ? 1 : 0, c:0, e:0, d:0 };
-      if (!roles[n].payroll_jabatan) roles[n].payroll_jabatan = n === 'Super Admin' ? {v:1,c:1,e:1,d:1} : (n === 'Viewer / Manajemen' ? {v:1,c:0,e:0,d:0} : {v:0,c:0,e:0,d:0});
-      if (!roles[n].payroll_operator) roles[n].payroll_operator = n === 'Super Admin' ? {v:1,c:1,e:1,d:1} : (n === 'Viewer / Manajemen' ? {v:1,c:0,e:0,d:0} : {v:0,c:0,e:0,d:0});
-      if (!roles[n].pengumuman) roles[n].pengumuman = {v:1,c:0,e:0,d:0};
-    });
-    DB.set('roles', roles);
-  }
+function seedDatabase(){
+  let roles = lengkapiRoles();
 
   if (!DB.get('depts', null)) DB.set('depts', ['HRD & GA','Produksi','Engineering','Accounting & Finance','PPIC','Quality Control','Gudang & Logistik','IT','Security']);
   if (!DB.get('bagians', null)) DB.set('bagians', [
@@ -2157,9 +2155,16 @@ function getRolePerms(roleName){
 function canAccess(menuId, action = 'v'){
   if (!currentUser) return false;
   if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya'].includes(menuId);
-  const perms = getRolePerms(currentUser.role);
+  let perms = getRolePerms(currentUser.role);
+  if (perms[menuId] === undefined && !_rolesDiperiksa[menuId]) {
+    // data role (mis. hasil sinkron cloud) belum punya entri menu ini → lengkapi lalu cek ulang
+    _rolesDiperiksa[menuId] = true;
+    lengkapiRoles();
+    perms = getRolePerms(currentUser.role);
+  }
   return !!(perms[menuId] && perms[menuId][action]);
 }
+const _rolesDiperiksa = {};
 function addLog(aktivitas, ket){
   const logs = DB.get('logs', []);
   logs.unshift({
@@ -2377,8 +2382,37 @@ function buildSidebar(){
   });
   if (menus.length <= 6) html = html.replaceAll(' name="menu"', '');
   nav.innerHTML = html;
+  sigAkses = sigAksesSekarang();
   refreshNotifBadges();
 }
+
+// Tanda tangan hak akses user aktif: dipakai untuk mendeteksi perubahan role/otorisasi setelah sinkron cloud.
+let sigAkses = '';
+function sigAksesSekarang(){
+  if (!currentUser) return '';
+  return JSON.stringify([currentUser.role, getRolePerms(currentUser.role), (DB.get('menuOrder', {}) || {})[currentUser.role] || null]);
+}
+// Dipanggil setiap data cloud selesai diunduh: lengkapi role, perbarui user, bangun ulang sidebar bila akses berubah.
+function segarkanAkses(){
+  try {
+    lengkapiRoles();
+    if (!currentUser) return;
+    const fresh = DB.get('users', []).find(u => u.id === currentUser.id && u.active);
+    if (fresh) {
+      currentUser = fresh;
+      const tr = document.getElementById('topRole'); if (tr) tr.textContent = fresh.role;
+    }
+    if (sigAksesSekarang() === sigAkses) return;
+    buildSidebar();
+    document.querySelectorAll('.nav-link-c').forEach(a => a.classList.toggle('active', a.dataset.page === activePage));
+    const grup = document.querySelector('.nav-link-c.active')?.closest('details'); if (grup) grup.open = true;
+    if (!canAccess(activePage, 'v')) {
+      const f = orderedMenus(currentUser.role).find(m => canAccess(m.id, 'v'));
+      if (f) goPage(f.id);
+    }
+  } catch(e) { console.warn('segarkanAkses', e); }
+}
+window.segarkanAkses = segarkanAkses;
 
 function applyActionPermissions(pageId){
   const sec = document.getElementById('sec-' + pageId);
@@ -5415,6 +5449,8 @@ window.addEventListener('DOMContentLoaded', () => {
   renderLogoElements();
 
   SYNC.mulai();
+  // hak akses hasil pelengkapan otomatis ikut dikirim ke cloud agar perangkat lain tidak menimpanya dengan data lama
+  if (rolesDilengkapi) { rolesDilengkapi = false; DB.set('roles', DB.get('roles', null)); }
   const btnLogin = document.getElementById('btnLogin');
   btnLogin.disabled = false; btnLogin.textContent = 'Sign In';
 
@@ -5560,6 +5596,8 @@ window.printSlipGaji = function(){
     const id = document.querySelector('.section.active')?.id;
     if (id === 'sec-slipsaya') renderSlipSaya();
     if (id === 'sec-payroll_jabatan') renderPayrollSection('jabatan');
+    if (id === 'sec-payroll_operator') renderPayrollSection('operator');
+    if (id === 'sec-pengumuman') { try { renderPengumuman(); } catch(e){} }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) segarkan(); });
   document.addEventListener('click', e => { if (e.target.closest('.nav-link-c')) setTimeout(segarkan, 100); });
