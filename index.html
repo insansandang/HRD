@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.1.0';
+const APP_VER = '2.2.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -5373,6 +5373,121 @@ window.addEventListener('DOMContentLoaded', () => {
       if (fresh){ currentUser = fresh; bootApp(); }
     } catch(e){}
   }
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.6/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+// ===== SLIP UPAH F.UMP.25-R0 + IMPOR EXCEL UPAH JABATAN =====
+(function(){
+const num = v => +v || 0, f = v => num(v).toLocaleString('id-ID');
+const HARI = ['23','24','25','26','27','28','29','30','31',...Array.from({length:22},(_,i)=>String(i+1))];
+const KOL = ['PeriodeGaji','KodeKaryawan','NamaKaryawan','Bagian','Departemen','Jabatan','Shift','HK_Normal','Gaji Pokok','T M K','T Khusus','T Jabatan','FOT','P Hadir','Pot_%','P_Hadir','P Malam','KM','P_Malam','Total Gaji','USP(K)','Sisa Cicilan USP(K)','Simpanan_Wajib','Konsumsi','Emergency','Sisa Cicilan Emg','BPJSTk','BPJSKes','Potongan Serikat','Serikat Pekerja','Pot_M','Lain-2','Sisa Potongan Lain-2','Pinj Bank','Total Potongan','Gaji Bersih',...HARI];
+
+window.imporUpah = async function(input){
+  const file = input.files[0]; input.value = ''; if (!file) return;
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
+    const kurang = KOL.filter(k => !rows[0] || !(k in rows[0]));
+    if (kurang.length) return alert('Kolom tidak ditemukan: ' + kurang.join(', '));
+    const kar = new Map(DB.get('karyawan', []).map(a => [String(a.nip).trim(), a]));
+    const runs = DB.get('payroll_runs', []);
+    let masuk = 0, kunci = 0, asing = 0, salah = 0, periode = '';
+    rows.forEach(d => {
+      const m = String(d.PeriodeGaji).match(/^(\d{1,2})\/(\d{4})$/), nip = String(d.KodeKaryawan).trim();
+      if (!m || !nip) { salah++; return; }
+      periode = m[2] + '-' + m[1].padStart(2,'0');
+      const i = runs.findIndex(r => r.periode === periode && String(r.nip).trim() === nip);
+      if (i >= 0 && runs[i].authorized) { kunci++; return; }
+      const a = kar.get(nip); if (!a) asing++;
+      // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
+      const x = {}; KOL.forEach(k => x[k] = d[k]);
+      const bpjs = num(d.BPJSTk) + num(d.BPJSKes), absen = num(d.Pot_M);
+      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip,
+        nama:d.NamaKaryawan, dept:d.Departemen, bagian:d.Bagian, jabatan:d.Jabatan, bank:a?.bank || '', rek:a?.rek || '',
+        hadir:num(d.HK_Normal), telat:0, alpa:0, jamLembur:0, upahLembur:0, gapok:num(d['Gaji Pokok']),
+        tunjJab:num(d['T Jabatan']), tunjTetap:num(d['T M K'])+num(d['T Khusus'])+num(d.FOT), bonus:num(d.P_Hadir)+num(d.P_Malam),
+        potAbsen:absen, potBpjs:bpjs, potPph:0, potLain:num(d['Total Potongan'])-bpjs-absen,
+        totalPendapatan:num(d['Total Gaji']), totalPotongan:num(d['Total Potongan']), gajiBersih:num(d['Gaji Bersih']),
+        catatan:'', authorized:false, authorizedBy:'', authorizedAt:'', x };
+      if (i >= 0) runs[i] = o; else runs.push(o);
+      masuk++;
+    });
+    DB.set('payroll_runs', runs);
+    addLog('Impor Excel Upah', `${masuk} slip, ${kunci} terkunci`);
+    if (periode) document.getElementById('sec-payroll_jabatan').dataset.periode = periode;
+    renderPayrollSection('jabatan');
+    alert(`${masuk} slip diimpor (draft).\n${kunci} dilewati karena sudah diotorisasi.\n${asing} NIP tidak ada di Database Karyawan (tidak tampil di akun karyawan).\n${salah} baris tanpa periode/NIP.`);
+  } catch(e) { alert('Gagal impor: ' + e.message); }
+};
+
+const render0 = window.renderPayrollSection;
+window.renderPayrollSection = function(group){
+  render0(group);
+  if (group !== 'jabatan') return;
+  const c = document.getElementById('sec-payroll_jabatan');
+  if (canAccess('payroll_jabatan','c')) c.insertAdjacentHTML('afterbegin', '<label class="btn btn-primary-c mb-3"><i class="bi bi-upload me-1"></i> Upload Excel Upah<input type="file" accept=".xlsx,.xls" hidden onchange="imporUpah(this)"></label>');
+  // slip hasil impor dikoreksi lewat upload ulang, bukan form hitung manual
+  DB.get('payroll_runs', []).filter(r => r.x).forEach(r => c.querySelector(`[onclick="openEditRunModal('${r.id}')"]`)?.remove());
+};
+const gen0 = window.generatePayrollPeriode;
+window.generatePayrollPeriode = function(group){
+  const p = document.getElementById('sec-payroll_' + group)?.dataset.periode;
+  if (DB.get('payroll_runs', []).some(r => r.x && r.group === group && r.periode === p)) return alert('Periode ini berisi data dari Excel. Upload ulang Excel untuk memperbaruinya.');
+  gen0(group);
+};
+
+function barcode(t){ try { const c = document.createElement('canvas'); JsBarcode(c, t, {displayValue:false, height:40, width:2, margin:0}); return c.toDataURL(); } catch(e){ return ''; } }
+function qr(t){ try { const q = qrcode(0,'M'); q.addData(t); q.make(); return q.createDataURL(3,0); } catch(e){ return ''; } }
+
+const slip0 = window.buildSlipGajiHTML;
+window.buildSlipGajiHTML = function(r){
+  if (!r.x) return slip0(r);
+  const d = r.x, st = DB.get('settings', {}), B = '#0b2e6f';
+  const bulan = formatPeriodeLabel(r.periode).split(' ')[0], pr = r.periode.split('-').reverse().join('/');
+  const info = a => a.map(([k,v]) => `<tr><td style="width:120px;color:${B}">${k}</td><td>: ${esc(String(v))}</td></tr>`).join('');
+  const baris = a => a.map(([l,v,m],i) => `<div style="display:flex;align-items:baseline;padding:2px 8px"><span>${String(i+1).padStart(2,'0')}. ${l}</span><span style="flex:1;border-bottom:2px dotted #456;margin:0 6px"></span><span style="margin-right:6px">${m || ''}</span><span style="width:90px;text-align:right">${f(v)}</span></div>`).join('');
+  const kepala = t => `<div style="display:flex;justify-content:space-between;background:${B};color:#fff;padding:5px 12px;border-radius:8px;margin-bottom:5px"><span>${t}</span><span>NILAI</span></div>`;
+  const total = (l,v) => `<div style="flex:1;display:flex;justify-content:space-between;border:2px solid ${B};border-radius:8px;overflow:hidden;font-size:17px"><span style="background:${B};color:#fff;padding:6px 14px">${l}</span><span style="padding:6px 14px;color:${B};background:#e3f1ff">Rp${f(v)}</span></div>`;
+  const pot = (a,b) => `${f(a)} / ${num(b)}`;
+  return `<div style="overflow-x:auto"><div id="printableSlipBox" data-upah="1" style="width:1040px;background:#fff;color:#000;font:700 13px Arial,sans-serif;padding:18px;border-top:10px solid #1565c0;border-bottom:14px solid #1565c0;-webkit-print-color-adjust:exact;print-color-adjust:exact">
+  <div style="display:flex;justify-content:space-between;align-items:center;color:${B}">
+    <div style="font-size:16px">${esc(st.company || 'PT. INSANSANDANG INTERNUSA')}<br>F.UMP.25-R0</div>
+    <div style="font-size:32px;font-weight:900">SLIP GAJI KARYAWAN</div>
+    <img src="${barcode(String(r.nip))}" style="width:190px;height:40px" alt="">
+    <u style="font-size:32px">${esc(String(d.Shift))}</u></div>
+  <div style="display:flex;gap:16px;margin:8px 0">
+    <div style="width:90px">${st.logo ? `<img src="${st.logo}" style="width:80px;height:80px;object-fit:contain">` : ''}</div>
+    <table style="flex:1">${info([['NAMA',r.nama],['NIK',r.nip],['HARI KERJA',d.HK_Normal],['GAJI POKOK','Rp' + f(r.gapok)]])}</table>
+    <table style="flex:1">${info([['DEPARTEMEN',r.dept],['BAGIAN',r.bagian],['JABATAN',r.jabatan],['BULAN',bulan + ' \u00a0 ' + pr]])}</table></div>
+  <table style="width:100%;table-layout:fixed;border-collapse:collapse;text-align:center;font-size:11px">
+    <tr>${HARI.map(h => `<td style="border:1px solid #89a;color:${B}">${h}</td>`).join('')}</tr>
+    <tr>${HARI.map(h => `<td style="border:1px solid #89a">${esc(String(d[h]))}</td>`).join('')}</tr></table>
+  <div style="display:flex;gap:16px;margin:12px 0">
+    <div style="flex:1">${kepala('PENDAPATAN')}${baris([['Gaji Pokok',d['Gaji Pokok']],['Tunjangan Masa Kerja',d['T M K']],['Tunjangan Khusus',d['T Khusus']],['Tunjangan Jabatan',d['T Jabatan']],['F.O.T.',d.FOT],[`P. Hadir [ ${num(d['P Hadir'])} x ${num(d['Pot_%'])} ]`,d.P_Hadir],[`P. Malam [ ${num(d['P Malam'])} x ${num(d.KM)} ]`,d.P_Malam]])}</div>
+    <div style="flex:1">${kepala('POTONGAN')}${baris([['U.S.P.(K)',d['USP(K)'],pot(d['USP(K)'],d['Sisa Cicilan USP(K)'])],['Simpanan Wajib',d.Simpanan_Wajib],['Konsumsi',d.Konsumsi],['Emergency',d.Emergency,pot(d.Emergency,d['Sisa Cicilan Emg'])],['BPJSTk',d.BPJSTk],['BPJSKes',d.BPJSKes],['Potongan Serikat Kerja, ' + esc(String(d['Serikat Pekerja'])),d['Potongan Serikat']],['Potongan Mangkir',d.Pot_M],['Lain-2',d['Lain-2'],pot(d['Lain-2'],d['Sisa Potongan Lain-2'])],['Pinj Bank',d['Pinj Bank']]])}
+      <div style="display:flex;justify-content:space-between;padding:3px 8px"><span>Total Potongan</span><span>${f(r.totalPotongan)}</span></div></div></div>
+  <div style="display:flex;gap:16px">${total('Total Pendapatan',r.totalPendapatan)}${total('Pendapatan Bersih',r.gajiBersih)}</div>
+  <div style="text-align:right;margin-top:8px"><div style="display:inline-block;text-align:center"><img src="${qr(`${r.nip}|${r.periode}|${r.gajiBersih}`)}" style="width:64px;height:64px" alt=""><br>Tanda Tangan</div></div>
+  </div></div>`;
+};
+
+const lihat0 = window.lihatSlipGajiModal;
+window.lihatSlipGajiModal = function(id){
+  lihat0(id);
+  const d = document.querySelector('#modalSlipGajiView .modal-dialog');
+  d.classList.toggle('modal-xl', !!document.querySelector('#slipGajiModalBody [data-upah]'));
+};
+const cetak0 = window.printSlipGaji;
+window.printSlipGaji = function(){
+  const el = document.getElementById('printableSlipBox');
+  if (!el?.dataset.upah) return cetak0();
+  const w = window.open('', '_blank');
+  if (!w) return alert('Izinkan pop-up untuk mencetak.');
+  w.document.write('<title>Slip Gaji Karyawan</title><style>@page{size:A4 landscape;margin:6mm}body{margin:0;zoom:.98}</style>' + el.outerHTML);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+};
 })();
 </script>
 </body>
