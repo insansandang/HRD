@@ -932,7 +932,11 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
               <option value="hari">Periode: Hari Ini</option>
             </select></div>
             <div class="col-6 col-md-3"><select class="form-select" id="kinDept" onchange="renderKinerja()"><option value="">Semua Departemen</option></select></div>
-            <div class="col-md-3"><div class="small text-muted pt-2" id="kinFormulaNote">Skor Gabungan: <b>60% Disiplin Absensi + 40% Nilai KPI</b></div></div>
+            <div class="col-md-3"><select class="form-select" id="kinBasis" onchange="renderKinerja()" aria-label="Dasar penilaian">
+              <option value="absensi">Dasar: Absensi saja</option>
+              <option value="gabungan">Dasar: 60% Absensi + 40% KPI</option>
+            </select></div>
+            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Terlambat / Pulang Cepat / Tidak Lengkap 75, Izin 70, Telat &amp; Pulang Cepat 50, <b>Alpa 0</b>. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
           </div>
           <div class="row g-3 mb-3">
             <div class="col-lg-8">
@@ -5187,27 +5191,33 @@ function hitungSkorPeriode(mode){
     return String(tgl).startsWith(tahunPrefix);
   };
 
-  return kars.map(a => {
-    const abs = absAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
-    const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
+  // Poin per hari absensi. Cuti (hak karyawan) tidak ikut dirata-rata.
+  const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':75,
+    'Telat & Pulang Cepat':50, 'Sakit':80, 'Izin':70, 'Alpa':0 };
+  const basis = document.getElementById('kinBasis')?.value || 'absensi';
+  const perKar = kars.map(a => ({ a, abs: absAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl)) }));
+  // Hari tercatat terbanyak pada periode ini: pembanding kelengkapan kehadiran
+  const hariMaks = Math.max(0, ...perKar.map(x => x.abs.length));
 
-    let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0;
+  return perKar.map(({ a, abs }) => {
+    const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
+    let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0;
     abs.forEach(r => {
-      if (r.status === 'Hadir' || r.status === 'Dinas Luar' || r.status === 'Tidak Lengkap') hadirTepat++;
-      else if (r.status === 'Terlambat' || r.status === 'Pulang Cepat' || r.status === 'Telat & Pulang Cepat'){
-        if (r.status.includes('Terlambat') || r.status.includes('Telat')) telat++;
-        if (r.status.includes('Pulang Cepat')) cepat++;
-      }
-      else if (['Sakit','Izin','Cuti'].includes(r.status)) sakitIzin++;
-      else if (r.status === 'Alpa') alpa++;
+      const st = String(r.status || '');
+      if (st === 'Cuti'){ cuti++; return; }
+      const p = st.startsWith('Sakit') ? POIN.Sakit : POIN[st];
+      if (p === undefined) return;
+      poin += p; dinilai++;
+      if (st === 'Hadir' || st === 'Dinas Luar') hadirTepat++;
+      if (st.includes('Terlambat') || st.includes('Telat')) telat++;
+      if (st.includes('Pulang Cepat')) cepat++;
+      if (st.startsWith('Sakit') || st === 'Izin') sakitIzin++;
+      if (st === 'Alpa') alpa++;
     });
 
     const totalHari = abs.length;
-    let skorDisiplin = 85;
-    if (totalHari > 0){
-      const raw = ((hadirTepat * 100) + ((telat + cepat) * 75) + (sakitIzin * 85) - (alpa * 30)) / totalHari;
-      skorDisiplin = Math.max(0, Math.min(100, Math.round(raw * 10) / 10));
-    }
+    // Skor = rata-rata poin x kelengkapan (hari tercatat / hari terbanyak)
+    const skorDisiplin = dinilai ? Math.round((poin / dinilai) * (totalHari / hariMaks) * 10) / 10 : 0;
 
     let nilaiKpi = 85;
     let catatanTerakhir = '';
@@ -5218,27 +5228,15 @@ function hitungSkorPeriode(mode){
       catatanTerakhir = latest ? (latest.catatan || '') : '';
     }
 
-    const skorAkhir = Math.round(((skorDisiplin * 0.6) + (nilaiKpi * 0.4)) * 10) / 10;
-    const hasActivity = totalHari > 0 || kpis.length > 0;
+    const adaData = dinilai > 0;
+    const skorAkhir = !adaData ? 0 : basis === 'absensi' ? skorDisiplin
+      : Math.round(((skorDisiplin * 0.6) + (nilaiKpi * 0.4)) * 10) / 10;
 
-    return {
-      kar: a,
-      totalHari,
-      hadirTepat,
-      telat,
-      alpa,
-      skorDisiplin,
-      nilaiKpi,
-      skorAkhir,
-      hasActivity,
-      catatanTerakhir,
-      jumlahPenilaian: kpis.length
-    };
-  }).sort((x, y) => {
-    if (y.skorAkhir !== x.skorAkhir) return y.skorAkhir - x.skorAkhir;
-    if (y.hadirTepat !== x.hadirTepat) return y.hadirTepat - x.hadirTepat;
-    return (x.kar.nama || '').localeCompare(y.kar.nama || '');
-  });
+    return { kar: a, basis, adaData, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti,
+      skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
+      catatanTerakhir, jumlahPenilaian: kpis.length };
+  }).sort((x, y) => (y.adaData - x.adaData) || (y.skorAkhir - x.skorAkhir) || (y.hadirTepat - x.hadirTepat)
+    || (x.alpa - y.alpa) || (x.telat - y.telat) || (x.kar.nama || '').localeCompare(y.kar.nama || ''));
 }
 
 function getPredikatKinerja(skor){
@@ -5262,9 +5260,9 @@ function renderKinerja(){
   const q = (document.getElementById('kinCari')?.value || '').toLowerCase().trim();
   const fDept = document.getElementById('kinDept')?.value || '';
 
-  const bestToday = hitungSkorPeriode('hari')[0];
-  const bestMonth = hitungSkorPeriode('bulan')[0];
-  const bestYear = hitungSkorPeriode('tahun')[0];
+  const bestToday = hitungSkorPeriode('hari').find(x => x.adaData);
+  const bestMonth = hitungSkorPeriode('bulan').find(x => x.adaData);
+  const bestYear = hitungSkorPeriode('tahun').find(x => x.adaData);
 
   const cardWinner = (title, sub, item, cls) => {
     if (!item) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-trophy"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
@@ -5294,22 +5292,22 @@ function renderKinerja(){
   const canC = canAccess('kinerja', 'c');
   document.getElementById('tblKinerja').innerHTML = filtered.length ? filtered.map((item, idx) => {
     const a = item.kar;
-    const pred = getPredikatKinerja(item.skorAkhir);
-    const rankIcon = idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `#${idx + 1}`));
+    const pred = item.adaData ? getPredikatKinerja(item.skorAkhir) : { label:'Belum ada data', cls:'pending' };
+    const rankIcon = !item.adaData ? '-' : idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `#${idx + 1}`));
     return `<tr>
       <td class="fw-bold">${rankIcon}</td>
       <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIP: ${esc(a.nip)}</div></td>
       <td><div>${esc(a.dept || '-')}</div><div class="small text-muted">${esc(a.bagian || a.jabatan || '-')}</div></td>
-      <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr</td>
+      <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
       <td class="text-center fw-bold text-primary">${item.skorDisiplin}</td>
       <td class="text-center fw-bold text-success">${item.nilaiKpi} <small class="text-muted">(${item.jumlahPenilaian}x)</small></td>
-      <td class="text-center"><span class="badge bg-dark fs-6">${item.skorAkhir}</span></td>
+      <td class="text-center"><span class="badge bg-dark fs-6">${item.adaData ? item.skorAkhir : '-'}</span></td>
       <td><span class="badge-soft ${pred.cls}">${pred.label}</span></td>
       <td class="text-end">${canC ? `<button class="btn btn-sm btn-outline-primary" onclick="openKinerjaModal(${a.id})" title="Nilai KPI"><i class="bi bi-star"></i></button>` : '-'}</td>
     </tr>`;
   }).join('') : '<tr><td colspan="9" class="text-center text-muted py-4">Tidak ada data karyawan</td></tr>';
 
-  const top7 = filtered.slice(0, 7);
+  const top7 = filtered.filter(x => x.adaData).slice(0, 7);
   if (chKinerjaTop) chKinerjaTop.destroy();
   const ctx = document.getElementById('chartKinerjaTop');
   if (ctx){
@@ -5377,11 +5375,16 @@ function exportKinerjaXLS(){
     Bagian: item.kar.bagian || '',
     Jabatan: item.kar.jabatan,
     Hadir_Tepat_Waktu: item.hadirTepat,
+    Terlambat: item.telat,
+    Pulang_Cepat: item.cepat,
+    Sakit_Izin: item.sakitIzin,
+    Cuti: item.cuti,
+    Alpa: item.alpa,
     Total_Log_Absen: item.totalHari,
     Skor_Disiplin: item.skorDisiplin,
     Nilai_KPI: item.nilaiKpi,
     Skor_Akhir: item.skorAkhir,
-    Predikat: getPredikatKinerja(item.skorAkhir).label
+    Predikat: item.adaData ? getPredikatKinerja(item.skorAkhir).label : 'Belum ada data'
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
@@ -5409,9 +5412,9 @@ function openBestKaryawanPopup(manual){
   document.getElementById('bestPopupSubtitle').textContent = `${tglPanjang(today)} • ${bulanNama}`;
 
   const periods = [
-    { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', data:hitungSkorPeriode('hari')[0] },
-    { badge:'TERBAIK BULAN INI', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', data:hitungSkorPeriode('bulan')[0] },
-    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', data:hitungSkorPeriode('tahun')[0] }
+    { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', data:hitungSkorPeriode('hari').find(x => x.adaData) },
+    { badge:'TERBAIK BULAN INI', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', data:hitungSkorPeriode('bulan').find(x => x.adaData) },
+    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', data:hitungSkorPeriode('tahun').find(x => x.adaData) }
   ];
 
   document.getElementById('bestKaryawanCards').innerHTML = periods.map(p => {
@@ -5432,7 +5435,7 @@ function openBestKaryawanPopup(manual){
         <div class="d-flex justify-content-center gap-2 mt-2">
           <span class="badge bg-dark">Skor: ${item.skorAkhir}</span>
           <span class="badge bg-success">Disiplin: ${item.skorDisiplin}</span>
-          <span class="badge bg-primary">KPI: ${item.nilaiKpi}</span>
+          ${item.basis === 'gabungan' ? `<span class="badge bg-primary">KPI: ${item.nilaiKpi}</span>` : ''}
         </div>
         ${item.catatanTerakhir ? `<div class="small fst-italic text-muted mt-2">"${esc(item.catatanTerakhir)}"</div>` : ''}
       </div>
