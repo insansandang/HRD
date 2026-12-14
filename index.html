@@ -1037,6 +1037,10 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 
     <!-- 7. MASTER DEPARTEMEN, BAGIAN & JABATAN -->
     <div class="section" id="sec-master">
+      <div class="alert alert-info d-flex justify-content-between align-items-center flex-wrap gap-2 rounded-4 py-2">
+        <div class="small"><i class="bi bi-arrow-repeat me-1"></i> Daftar Departemen, Bagian &amp; Jabatan <b>otomatis menyesuaikan Data Profil Karyawan</b> (termasuk hasil upload Excel). Anda tetap bisa menambah item baru, mengubah nama (pensil), dan menghapus item yang belum dipakai karyawan.</div>
+        <button class="btn btn-sm btn-primary-c perm-create" onclick="sinkronMasterManual()"><i class="bi bi-arrow-repeat me-1"></i> Sinkron dari Data Karyawan</button>
+      </div>
       <div class="row g-3">
         <div class="col-lg-4">
           <div class="panel h-100 mb-0">
@@ -2397,6 +2401,7 @@ function bootApp(){
 
   // admin: akun karyawan dibuat/diselaraskan otomatis dari Data Profil Karyawan
   if (canAccess('users', 'c')) setTimeout(() => { try { syncUserKaryawan(true); } catch(e) {} }, 800);
+  if (canAccess('master', 'c')) setTimeout(() => { try { sinkronMasterDariKaryawan(); } catch(e) {} }, 1200);
   if (perluGantiPass(currentUser)) bukaPassAwal(); else popupAwalLogin();
 }
 
@@ -2466,6 +2471,7 @@ function segarkanAkses(){
     lengkapiRoles();
     if (!currentUser) return;
     if (canAccess('users', 'c')) syncUserKaryawan(true);
+    if (canAccess('master', 'c')) sinkronMasterDariKaryawan();
     const fresh = DB.get('users', []).find(u => u.id === currentUser.id && u.active);
     if (fresh) {
       currentUser = fresh;
@@ -3068,6 +3074,7 @@ function simpanKaryawan(){
     addLog('Tambah Karyawan', `${obj.nama} (${obj.nip})`);
   }
   DB.set('karyawan', list);
+  sinkronMasterDariKaryawan();
   syncUserKaryawan(true);
   bootstrap.Modal.getInstance(document.getElementById('modalKaryawan')).hide();
   renderKaryawan();
@@ -3961,7 +3968,70 @@ function hapusKarir(id){
 }
 
 // ==================== 6. MASTER DEPARTEMEN & JABATAN ====================
+
+// ==================== MASTER DEPARTEMEN / BAGIAN / JABATAN ← DATA PROFIL KARYAWAN ====================
+// Item yang ada di Data Profil Karyawan (termasuk hasil upload Excel) otomatis masuk master.
+// Master tetap bisa ditambah, diubah namanya, dan dihapus (bila tidak dipakai karyawan).
+const rapiTeks = v => { const t = String(v ?? '').trim().replace(/\s+/g, ' '); return (t === '-' || t === '–') ? '' : t; };
+function sinkronMasterDariKaryawan(){
+  const kars = DB.get('karyawan', []); if (!kars.length) return 0;
+  const depts = DB.get('depts', []), bagians = DB.get('bagians', []), jabs = DB.get('jabatans', []);
+  const n = normTeks; let tambah = 0, rapi = 0;
+  const cari = (arr, v) => arr.find(x => n(x) === n(v));
+  kars.forEach(k => {
+    const d = rapiTeks(k.dept), b = rapiTeks(k.bagian), j = rapiTeks(k.jabatan);
+    let dn = d ? cari(depts, d) : '';
+    if (d && !dn) { depts.push(d); dn = d; tambah++; }
+    if (d && b) {
+      let bn = (bagians.find(x => n(x.dept) === n(d) && n(x.nama) === n(b)) || {}).nama;
+      if (!bn) { bagians.push({ dept: dn, nama: b }); bn = b; tambah++; }
+      if (k.bagian !== bn) { k.bagian = bn; rapi++; }
+    }
+    let jn = j ? cari(jabs, j) : '';
+    if (j && !jn) { jabs.push(j); jn = j; tambah++; }
+    // samakan penulisan (huruf besar/kecil, spasi ganda) dengan master agar dropdown & hitungan cocok
+    if (dn && k.dept !== dn) { k.dept = dn; rapi++; }
+    if (jn && k.jabatan !== jn) { k.jabatan = jn; rapi++; }
+  });
+  if (tambah) { DB.set('depts', depts); DB.set('bagians', bagians); DB.set('jabatans', jabs); }
+  if (rapi) DB.set('karyawan', kars);
+  return tambah;
+}
+function sinkronMasterManual(){
+  const n = sinkronMasterDariKaryawan(); renderMaster();
+  toast(n ? `✅ ${n} item baru ditambahkan dari Data Profil Karyawan.` : '✅ Master sudah sesuai dengan Data Profil Karyawan.');
+}
+function ubahMasterItem(key, idx){
+  if (!canAccess('master', 'e')) { toast('⛔ Anda tidak memiliki hak mengubah master.'); return; }
+  const arr = DB.get(key, []), lama = arr[idx]; if (lama === undefined) return;
+  const baru = rapiTeks(prompt('Ubah nama:', lama)); if (!baru || baru === lama) return;
+  if (arr.some((x, i) => i !== idx && normTeks(x) === normTeks(baru))) { alert('Nama sudah ada.'); return; }
+  arr[idx] = baru; DB.set(key, arr);
+  const f = key === 'depts' ? 'dept' : 'jabatan', kars = DB.get('karyawan', []); let c = 0;
+  kars.forEach(k => { if (normTeks(k[f]) === normTeks(lama)) { k[f] = baru; c++; } });
+  if (c) DB.set('karyawan', kars);
+  if (key === 'depts') {
+    const bg = DB.get('bagians', []); bg.forEach(b => { if (normTeks(b.dept) === normTeks(lama)) b.dept = baru; }); DB.set('bagians', bg);
+  }
+  if (c) syncUserKaryawan(true);
+  addLog('Ubah Master', `${lama} → ${baru} (${c} karyawan ikut diperbarui)`);
+  renderMaster(); toast(`✅ Diubah. ${c} data karyawan ikut diperbarui.`);
+}
+function ubahBagianItem(idx){
+  if (!canAccess('master', 'e')) { toast('⛔ Anda tidak memiliki hak mengubah master.'); return; }
+  const arr = DB.get('bagians', []), b = arr[idx]; if (!b) return;
+  const baru = rapiTeks(prompt('Ubah nama bagian:', b.nama)); if (!baru || baru === b.nama) return;
+  if (arr.some((x, i) => i !== idx && normTeks(x.dept) === normTeks(b.dept) && normTeks(x.nama) === normTeks(baru))) { alert('Nama bagian sudah ada di departemen tersebut.'); return; }
+  const lama = b.nama; b.nama = baru; DB.set('bagians', arr);
+  const kars = DB.get('karyawan', []); let c = 0;
+  kars.forEach(k => { if (normTeks(k.dept) === normTeks(b.dept) && normTeks(k.bagian) === normTeks(lama)) { k.bagian = baru; c++; } });
+  if (c) { DB.set('karyawan', kars); syncUserKaryawan(true); }
+  addLog('Ubah Master Bagian', `${lama} → ${baru} (${c} karyawan)`);
+  renderMaster(); toast(`✅ Diubah. ${c} data karyawan ikut diperbarui.`);
+}
+
 function renderMaster(){
+  if (canAccess('master', 'c')) { try { sinkronMasterDariKaryawan(); } catch(e) { console.warn(e); } }
   fillDropdownMaster();
   const kars = DB.get('karyawan', []);
   const canD = canAccess('master', 'd');
@@ -3970,22 +4040,22 @@ function renderMaster(){
 
   document.getElementById('tblMasterDept').innerHTML = depts.map((d, i) => `<tr>
     <td class="fw-semibold">${esc(d)}</td>
-    <td class="text-end">${kars.filter(k => k.dept === d).length}</td>
-    <td class="text-end">${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delMasterItem('depts',${i})"><i class="bi bi-trash"></i></button>` : ''}</td>
+    <td class="text-end">${kars.filter(k => normTeks(k.dept) === normTeks(d)).length}</td>
+    <td class="text-end text-nowrap">${canAccess('master','e') ? `<button class="btn btn-sm btn-outline-primary" onclick="ubahMasterItem('depts',${i})" title="Ubah nama"><i class="bi bi-pencil"></i></button> ` : ''}${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delMasterItem('depts',${i})"><i class="bi bi-trash"></i></button>` : ''}</td>
   </tr>`).join('');
 
   const mappedBagians = bagians.map((b, idx) => ({ ...b, idx })).filter(b => !filterDept || b.dept === filterDept);
   document.getElementById('tblMasterBagian').innerHTML = mappedBagians.length ? mappedBagians.map(b => `<tr>
     <td><span class="badge-soft info">${esc(b.dept)}</span></td>
     <td class="fw-semibold">${esc(b.nama)}</td>
-    <td class="text-end">${kars.filter(k => k.dept === b.dept && k.bagian === b.nama).length}</td>
-    <td class="text-end">${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delBagianItem(${b.idx})"><i class="bi bi-trash"></i></button>` : ''}</td>
+    <td class="text-end">${kars.filter(k => normTeks(k.dept) === normTeks(b.dept) && normTeks(k.bagian) === normTeks(b.nama)).length}</td>
+    <td class="text-end text-nowrap">${canAccess('master','e') ? `<button class="btn btn-sm btn-outline-primary" onclick="ubahBagianItem(${b.idx})" title="Ubah nama"><i class="bi bi-pencil"></i></button> ` : ''}${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delBagianItem(${b.idx})"><i class="bi bi-trash"></i></button>` : ''}</td>
   </tr>`).join('') : '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada bagian untuk departemen ini</td></tr>';
 
   document.getElementById('tblMasterJab').innerHTML = jabs.map((j, i) => `<tr>
     <td class="fw-semibold">${esc(j)}</td>
-    <td class="text-end">${kars.filter(k => k.jabatan === j).length}</td>
-    <td class="text-end">${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delMasterItem('jabatans',${i})"><i class="bi bi-trash"></i></button>` : ''}</td>
+    <td class="text-end">${kars.filter(k => normTeks(k.jabatan) === normTeks(j)).length}</td>
+    <td class="text-end text-nowrap">${canAccess('master','e') ? `<button class="btn btn-sm btn-outline-primary" onclick="ubahMasterItem('jabatans',${i})" title="Ubah nama"><i class="bi bi-pencil"></i></button> ` : ''}${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="delMasterItem('jabatans',${i})"><i class="bi bi-trash"></i></button>` : ''}</td>
   </tr>`).join('');
 }
 function addMasterItem(key, inputId){
@@ -4000,6 +4070,8 @@ function delMasterItem(key, idx){
   if (!confirm('Hapus item ini?')) return;
   const arr = DB.get(key, []);
   const removed = arr[idx];
+  const f = key === 'depts' ? 'dept' : 'jabatan', dipakai = DB.get('karyawan', []).filter(k => normTeks(k[f]) === normTeks(removed)).length;
+  if (dipakai) { alert(`Tidak bisa dihapus: masih dipakai ${dipakai} karyawan.\nUbah data karyawannya terlebih dahulu, atau gunakan tombol Ubah (pensil) untuk mengganti nama.`); return; }
   arr.splice(idx, 1); DB.set(key, arr);
   if (key === 'depts' && removed){
     DB.set('bagians', DB.get('bagians', []).filter(b => b.dept !== removed));
@@ -4021,8 +4093,11 @@ function addBagianItem(){
   renderMaster(); toast('✅ Bagian ditambahkan.');
 }
 function delBagianItem(idx){
+  const arr = DB.get('bagians', []), b = arr[idx]; if (!b) return;
+  const dipakai = DB.get('karyawan', []).filter(k => normTeks(k.dept) === normTeks(b.dept) && normTeks(k.bagian) === normTeks(b.nama)).length;
+  if (dipakai) { alert(`Tidak bisa dihapus: masih dipakai ${dipakai} karyawan.\nUbah data karyawannya terlebih dahulu, atau gunakan tombol Ubah (pensil).`); return; }
   if (!confirm('Hapus bagian ini?')) return;
-  const arr = DB.get('bagians', []); arr.splice(idx, 1); DB.set('bagians', arr);
+  arr.splice(idx, 1); DB.set('bagians', arr);
   renderMaster();
 }
 
@@ -4350,7 +4425,7 @@ function prosesImport(){
     });
     ok++;
   });
-  DB.set('karyawan', list); syncUserKaryawan(true);
+  DB.set('karyawan', list); sinkronMasterDariKaryawan(); syncUserKaryawan(true);
   addLog('Import Excel', `Berhasil: ${ok}, Dilewati: ${skip}`);
   bootstrap.Modal.getInstance(document.getElementById('modalImport')).hide();
   renderKaryawan(); alert(`Import selesai! Berhasil: ${ok}, Dilewati/Duplikat: ${skip}`);
@@ -4873,6 +4948,7 @@ function renderPayrollSection(group){
 
   const curPeriode = container.dataset.periode || todayStr().slice(0, 7);
   container.dataset.periode = curPeriode;
+  const tab = container.dataset.tab || 'run';
 
   const emps = getPayrollEmployeesByGroup(group);
   const runs = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === curPeriode);
@@ -4905,12 +4981,13 @@ function renderPayrollSection(group){
     </div>
 
     <ul class="nav form-tabs mb-3">
-      <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabPrRun_${group}" type="button"><i class="bi bi-calculator me-1"></i> Proses &amp; Otorisasi Gaji (${formatPeriodeLabel(curPeriode)})</button></li>
-      <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabPrMaster_${group}" type="button"><i class="bi bi-sliders me-1"></i> Master Komponen Upah (${emps.length})</button></li>
+      <li class="nav-item"><button class="nav-link ${tab === 'run' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='run'" data-bs-toggle="tab" data-bs-target="#tabPrRun_${group}" type="button"><i class="bi bi-calculator me-1"></i> Proses &amp; Otorisasi Gaji (${formatPeriodeLabel(curPeriode)})</button></li>
+      <li class="nav-item"><button class="nav-link ${tab === 'cair' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='cair'" data-bs-toggle="tab" data-bs-target="#tabPrCair_${group}" type="button"><i class="bi bi-bank2 me-1"></i> Pencairan Gaji</button></li>
+      <li class="nav-item"><button class="nav-link ${tab === 'master' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='master'" data-bs-toggle="tab" data-bs-target="#tabPrMaster_${group}" type="button"><i class="bi bi-sliders me-1"></i> Master Komponen Upah (${emps.length})</button></li>
     </ul>
 
     <div class="tab-content">
-      <div class="tab-pane fade show active" id="tabPrRun_${group}">
+      <div class="tab-pane fade ${tab === 'run' ? 'show active' : ''}" id="tabPrRun_${group}">
         <div class="panel">
           <div class="panel-head">
             <h6><i class="bi bi-receipt-cutoff me-1"></i> Daftar Gaji &amp; Status Otorisasi Slip — ${formatPeriodeLabel(curPeriode)}</h6>
@@ -4973,7 +5050,29 @@ function renderPayrollSection(group){
         </div>
       </div>
 
-      <div class="tab-pane fade" id="tabPrMaster_${group}">
+      <div class="tab-pane fade ${tab === 'cair' ? 'show active' : ''}" id="tabPrCair_${group}">
+        <div class="panel">
+          <div class="panel-head"><h6><i class="bi bi-bank2 me-1"></i> Pencairan Gaji — ${formatPeriodeLabel(curPeriode)}</h6><span class="small text-muted">Hanya slip yang sudah <b>terotorisasi</b> yang dapat dicairkan</span></div>
+          <div class="panel-body">
+            <div class="row g-2 mb-3 align-items-end">
+              <div class="col-6 col-md-3"><label class="form-label">Departemen</label><select class="form-select form-select-sm" id="pcDept_${group}" onchange="pcFilter('${group}')"></select></div>
+              <div class="col-6 col-md-3"><label class="form-label">Nama / NIK / NIP</label><input class="form-control form-control-sm" id="pcQ_${group}" placeholder="Cari nama atau NIK..." oninput="pcFilter('${group}')"></div>
+              <div class="col-6 col-md-2"><label class="form-label">Status</label><select class="form-select form-select-sm" id="pcSt_${group}" onchange="pcFilter('${group}')"><option value="">Semua</option><option value="belum">Belum Cair</option><option value="sudah">Sudah Cair</option></select></div>
+              <div class="col-6 col-md-2"><label class="form-label">Tanggal Cair</label><input type="date" class="form-control form-control-sm" id="pcTgl_${group}" value="${todayStr()}"></div>
+              <div class="col-12 col-md-2"><label class="form-label">Metode</label><select class="form-select form-select-sm" id="pcMet_${group}"><option>Transfer Bank</option><option>Tunai</option></select></div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap mb-3">
+              ${canE ? `<button class="btn btn-sm btn-success" onclick="pcCairkan('${group}','terpilih')"><i class="bi bi-check2-square me-1"></i> Cairkan Terpilih</button>
+              <button class="btn btn-sm btn-primary-c" onclick="pcCairkan('${group}','semua')"><i class="bi bi-cash-stack me-1"></i> Cairkan Semua Hasil Filter</button>` : ''}
+              <button class="btn btn-sm btn-outline-primary" onclick="pcExport('${group}')"><i class="bi bi-file-excel me-1"></i> Export Excel (Daftar Transfer)</button>
+              <button class="btn btn-sm btn-outline-secondary" onclick="pcCetak('${group}')"><i class="bi bi-printer me-1"></i> Cetak Daftar</button>
+            </div>
+            <div id="pcIsi_${group}"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-pane fade ${tab === 'master' ? 'show active' : ''}" id="tabPrMaster_${group}">
         <div class="panel">
           <div class="panel-head">
             <h6><i class="bi bi-gear-wide-connected me-1"></i> Pengaturan Tarif &amp; Komponen Gaji Dasar (${isOp ? 'Operator' : 'Karyawan Berjabatan'})</h6>
@@ -5018,6 +5117,7 @@ function renderPayrollSection(group){
       </div>
     </div>
   `;
+  pcSiapkan(group);
 }
 
 function getDefaultMasterUpah(a, group){
@@ -5329,6 +5429,155 @@ function exportPayrollXLS(group){
   XLSX.writeFile(wb, `Payroll_${group}_${periode}.xlsx`);
 }
 
+
+// ==================== PENCAIRAN GAJI (PER DEPARTEMEN / NAMA / NIK) ====================
+const PC = { jabatan:{ sel:new Set() }, operator:{ sel:new Set() } };
+const normTeks = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Baris pencairan: slip terotorisasi + data karyawan terkini (NIK, departemen, rekening)
+function pcBaris(group){
+  const menuId = 'payroll_' + group;
+  const periode = document.getElementById('sec-' + menuId)?.dataset.periode || todayStr().slice(0, 7);
+  const kars = DB.get('karyawan', []), byId = new Map(kars.map(k => [String(k.id), k]));
+  return DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === periode && r.authorized === true).map(r => {
+    const k = byId.get(String(r.karId)) || kars.find(x => orangSama(x, r)) || null;
+    return {
+      r, k,
+      nik: nikKtp(k && k.nik) || nikKtp(r.nik) || '',
+      nip: (k && k.nip) || r.nip || '',
+      dept: (k && k.dept) || r.dept || '',
+      bagian: (k && k.bagian) || r.bagian || '',
+      jabatan: (k && k.jabatan) || r.jabatan || '',
+      bank: (k && k.bank) || r.bank || '',
+      rek: (k && k.rek) || r.rek || ''
+    };
+  }).sort((a, b) => String(a.dept).localeCompare(String(b.dept)) || String(a.r.nama).localeCompare(String(b.r.nama)));
+}
+function pcFiltered(group){
+  const dept = document.getElementById('pcDept_' + group)?.value || '';
+  const q = normTeks(document.getElementById('pcQ_' + group)?.value || '');
+  const st = document.getElementById('pcSt_' + group)?.value || '';
+  return pcBaris(group).filter(x =>
+    (!dept || normTeks(x.dept) === normTeks(dept)) &&
+    (!q || [x.r.nama, x.nik, x.nip].some(v => normTeks(v).includes(q))) &&
+    (!st || (st === 'sudah' ? !!x.r.cair : !x.r.cair)));
+}
+function pcSiapkan(group){
+  const sel = document.getElementById('pcDept_' + group); if (!sel) return;
+  const dipakai = pcBaris(group).map(x => x.dept).filter(Boolean);
+  const daftar = [];
+  [...DB.get('depts', []), ...dipakai].forEach(d => { if (!daftar.some(x => normTeks(x) === normTeks(d))) daftar.push(d); });
+  sel.innerHTML = '<option value="">Semua Departemen</option>' + daftar.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  PC[group].sel.clear();
+  pcIsi(group);
+}
+function pcFilter(group){ pcIsi(group); }
+function pcIsi(group){
+  const box = document.getElementById('pcIsi_' + group); if (!box) return;
+  const menuId = 'payroll_' + group, canE = canAccess(menuId, 'e');
+  const semua = pcBaris(group), list = pcFiltered(group);
+  const draft = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === (document.getElementById('sec-' + menuId)?.dataset.periode) && !r.authorized).length;
+  const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
+  const sudah = list.filter(x => x.r.cair), belum = list.filter(x => !x.r.cair);
+  const sum = arr => arr.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
+  const selSet = PC[group].sel, idsList = new Set(list.map(x => x.r.id));
+  [...selSet].forEach(id => { if (!idsList.has(id)) selSet.delete(id); });
+  const semuaTerpilih = list.length > 0 && list.every(x => selSet.has(x.r.id));
+  box.innerHTML = `
+    <div class="row g-2 mb-3">
+      <div class="col-6 col-md-3"><div class="stat-card"><div><div class="lbl">Slip (hasil filter)</div><div class="val" style="font-size:18px">${list.length}</div><div class="sub">${rp(total)}</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c3"><div><div class="lbl">Sudah Cair</div><div class="val" style="font-size:18px">${sudah.length}</div><div class="sub">${rp(sum(sudah))}</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c4"><div><div class="lbl">Belum Cair</div><div class="val" style="font-size:18px">${belum.length}</div><div class="sub">${rp(sum(belum))}</div></div></div></div>
+      <div class="col-6 col-md-3"><div class="stat-card c2"><div><div class="lbl">Dipilih</div><div class="val" style="font-size:18px">${selSet.size}</div><div class="sub">dari ${list.length} slip</div></div></div></div>
+    </div>
+    ${draft ? `<div class="alert alert-warning py-2 small">${draft} slip periode ini masih <b>Draft</b> dan belum tampil di sini. Otorisasi dulu di tab Proses &amp; Otorisasi Gaji.</div>` : ''}
+    <div class="table-responsive"><table class="table">
+      <thead><tr>
+        <th style="width:36px">${canE ? `<input type="checkbox" class="form-check-input" ${semuaTerpilih ? 'checked' : ''} onchange="pcPilihSemua('${group}', this.checked)">` : ''}</th>
+        <th>NIK / Nama</th><th>Dept &amp; Bagian</th><th>Bank / Rekening</th><th class="text-end">THP</th><th>Status Pencairan</th><th class="text-end">Aksi</th>
+      </tr></thead>
+      <tbody>${list.length ? list.map(x => `<tr>
+        <td>${canE ? `<input type="checkbox" class="form-check-input" ${selSet.has(x.r.id) ? 'checked' : ''} onchange="pcPilih('${group}','${x.r.id}',this.checked)">` : ''}</td>
+        <td><div class="fw-bold">${esc(x.r.nama)}</div><div class="small text-muted">NIK: <code>${esc(x.nik || '-')}</code> · NIP: ${esc(x.nip || '-')}</div></td>
+        <td><div class="fw-semibold">${esc(x.dept || '-')}</div><div class="small text-muted">${esc(x.bagian || '-')}${x.jabatan ? ' · ' + esc(x.jabatan) : ''}</div></td>
+        <td>${x.rek ? `<div>${esc(x.bank || '-')}</div><div class="small text-muted"><code>${esc(x.rek)}</code></div>` : '<span class="text-danger small">Rekening belum diisi</span>'}</td>
+        <td class="text-end fw-bold text-primary">${rp(x.r.gajiBersih)}</td>
+        <td>${x.r.cair
+          ? `<span class="badge-soft active"><i class="bi bi-check-circle-fill me-1"></i>Sudah Cair</span><div style="font-size:10.5px" class="text-muted mt-1">${tglID(x.r.cairAt)} · ${esc(x.r.cairMetode || '-')} · ${esc(x.r.cairBy || '-')}</div>`
+          : `<span class="badge-soft pending"><i class="bi bi-hourglass-split me-1"></i>Belum Cair</span>`}</td>
+        <td class="text-end text-nowrap">
+          <button class="btn btn-sm btn-outline-secondary" onclick="lihatSlipGajiModal('${x.r.id}')" title="Lihat Slip"><i class="bi bi-eye"></i></button>
+          ${canE ? (x.r.cair
+            ? `<button class="btn btn-sm btn-outline-warning" onclick="pcBatal('${group}','${x.r.id}')" title="Batalkan Pencairan"><i class="bi bi-arrow-counterclockwise"></i></button>`
+            : `<button class="btn btn-sm btn-success" onclick="pcCairSatu('${group}','${x.r.id}')"><i class="bi bi-cash-coin me-1"></i>Cairkan</button>`) : ''}
+        </td></tr>`).join('') : `<tr><td colspan="7" class="text-center text-muted py-4">${semua.length ? 'Tidak ada data yang cocok dengan filter.' : 'Belum ada slip terotorisasi pada periode ini.'}</td></tr>`}
+      </tbody></table></div>`;
+}
+function pcPilih(group, id, on){ on ? PC[group].sel.add(id) : PC[group].sel.delete(id); pcIsi(group); }
+function pcPilihSemua(group, on){ const s = PC[group].sel; pcFiltered(group).forEach(x => on ? s.add(x.r.id) : s.delete(x.r.id)); pcIsi(group); }
+
+function pcTerapkan(group, ids, cair){
+  const menuId = 'payroll_' + group;
+  if (!canAccess(menuId, 'e')) { toast('⛔ Anda tidak memiliki hak mengubah status pencairan.'); return 0; }
+  const tgl = document.getElementById('pcTgl_' + group)?.value || todayStr();
+  const met = document.getElementById('pcMet_' + group)?.value || 'Transfer Bank';
+  const set = new Set(ids), runs = DB.get('payroll_runs', []); let n = 0;
+  runs.forEach(r => {
+    if (!set.has(r.id) || r.authorized !== true) return;
+    if (cair) { if (r.cair) return; r.cair = true; r.cairAt = tgl; r.cairMetode = met; r.cairBy = currentUser.nama; }
+    else { if (!r.cair) return; r.cair = false; r.cairAt = ''; r.cairMetode = ''; r.cairBy = ''; }
+    n++;
+  });
+  if (n) {
+    DB.set('payroll_runs', runs);
+    addLog(cair ? 'Pencairan Gaji' : 'Batal Pencairan Gaji', `${n} slip (${group}) periode ${document.getElementById('sec-' + menuId)?.dataset.periode || ''}`);
+  }
+  PC[group].sel.clear();
+  pcIsi(group);
+  return n;
+}
+function pcCairSatu(group, id){ const n = pcTerapkan(group, [id], true); if (n) toast('✅ Gaji dicairkan.'); }
+function pcBatal(group, id){ if (!confirm('Batalkan status pencairan slip ini?')) return; pcTerapkan(group, [id], false); toast('Status pencairan dibatalkan.'); }
+function pcCairkan(group, mode){
+  const list = pcFiltered(group).filter(x => !x.r.cair && (mode === 'semua' || PC[group].sel.has(x.r.id)));
+  if (!list.length) { alert(mode === 'semua' ? 'Tidak ada slip belum cair pada hasil filter.' : 'Pilih dulu slip yang belum cair (centang di tabel).'); return; }
+  const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
+  const tanpaRek = list.filter(x => !x.rek).length;
+  if (!confirm(`Cairkan ${list.length} slip dengan total ${rp(total)}?` + (tanpaRek ? `\n\n⚠ ${tanpaRek} karyawan belum punya nomor rekening.` : ''))) return;
+  const n = pcTerapkan(group, list.map(x => x.r.id), true);
+  toast(`✅ ${n} slip ditandai sudah dicairkan.`);
+}
+function pcRowsExport(group){
+  return pcFiltered(group).map((x, i) => ({
+    No: i + 1, NIK: x.nik, NIP: x.nip, Nama: x.r.nama, Departemen: x.dept, Bagian: x.bagian, Jabatan: x.jabatan,
+    Bank: x.bank, No_Rekening: String(x.rek || ''), THP: +x.r.gajiBersih || 0,
+    Status_Pencairan: x.r.cair ? 'Sudah Cair' : 'Belum Cair', Tanggal_Cair: x.r.cairAt || '', Metode: x.r.cairMetode || ''
+  }));
+}
+function pcExport(group){
+  const rows = pcRowsExport(group);
+  if (!rows.length) { alert('Tidak ada data untuk diexport.'); return; }
+  const periode = document.getElementById('sec-payroll_' + group)?.dataset.periode || '';
+  const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Pencairan');
+  XLSX.writeFile(wb, `Pencairan_${group}_${periode}.xlsx`);
+}
+function pcCetak(group){
+  const list = pcFiltered(group);
+  if (!list.length) { alert('Tidak ada data untuk dicetak.'); return; }
+  const periode = document.getElementById('sec-payroll_' + group)?.dataset.periode || '';
+  const dept = document.getElementById('pcDept_' + group)?.value || 'Semua Departemen';
+  const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
+  const w = window.open('', '_blank'); if (!w) { alert('Izinkan pop-up untuk mencetak.'); return; }
+  w.document.write(`<title>Daftar Pencairan Gaji</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:4px 6px}th{background:#eee}.r{text-align:right}h3{margin:0 0 4px}</style>
+    <h3>Daftar Pencairan Gaji — ${group === 'operator' ? 'Operator' : 'Jabatan'}</h3>
+    <div>Periode: <b>${esc(formatPeriodeLabel(periode))}</b> · Departemen: <b>${esc(dept)}</b> · Dicetak: ${esc(tglID(todayStr()))}</div><br>
+    <table><thead><tr><th>No</th><th>NIK</th><th>Nama</th><th>Departemen</th><th>Bank</th><th>No. Rekening</th><th>THP</th><th>Status</th><th>Tanda Tangan</th></tr></thead><tbody>
+    ${list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.nik)}</td><td>${esc(x.r.nama)}</td><td>${esc(x.dept)}</td><td>${esc(x.bank)}</td><td>${esc(x.rek)}</td><td class="r">${Math.round(+x.r.gajiBersih || 0).toLocaleString('id-ID')}</td><td>${x.r.cair ? 'Cair ' + esc(tglID(x.r.cairAt)) : 'Belum'}</td><td></td></tr>`).join('')}
+    <tr><th colspan="6" class="r">TOTAL</th><th class="r">${Math.round(total).toLocaleString('id-ID')}</th><th colspan="2"></th></tr></tbody></table>`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+}
+
 // ==================== SLIP GAJI SAYA (ESS KARYAWAN) ====================
 const normNip = v => String(v ?? '').trim().toUpperCase().replace(/^0+/, '');
 const nikKtp = v => { const t = String(v ?? '').replace(/\D/g, ''); return t.length === 16 ? t : ''; };
@@ -5429,7 +5678,7 @@ function renderSlipSaya(){
     <td class="text-end">${rp(r.totalPendapatan)}</td>
     <td class="text-end text-danger">-${rp(r.totalPotongan)}</td>
     <td class="text-end fw-extrabold text-success">${rp(r.gajiBersih)}</td>
-    <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div></td>
+    <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div>${r.cair ? `<div style="font-size:10.5px" class="text-success fw-semibold"><i class="bi bi-cash-coin me-1"></i>Dicairkan ${tglID(r.cairAt)}</div>` : ''}</td>
     <td class="text-end"><button class="btn btn-sm btn-primary-c" onclick="lihatSlipGajiModal('${r.id}')"><i class="bi bi-eye me-1"></i> Lihat &amp; Cetak Slip</button></td>
   </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">${esc(infoSlipKosong(allAuthorized.length))}<div class="mt-2"><button class="btn btn-sm btn-outline-primary" onclick="muatUlangSlip()"><i class="bi bi-arrow-repeat me-1"></i> Muat Ulang Data</button></div></td></tr>`;
 }
@@ -5615,48 +5864,75 @@ const num = v => +v || 0, f = v => num(v).toLocaleString('id-ID');
 const HARI = ['23','24','25','26','27','28','29','30','31',...Array.from({length:22},(_,i)=>String(i+1))];
 const KOL = ['No e-Ktp','PeriodeGaji','KodeKaryawan','NamaKaryawan','Bagian','Departemen','Jabatan','Shift','HK_Normal','Gaji Pokok','T M K','T Khusus','T Jabatan','FOT','P Hadir','Pot_%','P_Hadir','P Malam','KM','P_Malam','Total Gaji','USP(K)','Sisa Cicilan USP(K)','Simpanan_Wajib','Konsumsi','Emergency','Sisa Cicilan Emg','BPJSTk','BPJSKes','Potongan Serikat','Serikat Pekerja','Pot_M','Lain-2','Sisa Potongan Lain-2','Pinj Bank','Total Potongan','Gaji Bersih',...HARI];
 
-window.imporUpah = async function(input){
+const INTI = ['PeriodeGaji','KodeKaryawan','NamaKaryawan','Gaji Bersih'];
+const TPL = ['No e-Ktp','PeriodeGaji','KodeKaryawan','NamaKaryawan','Departemen','Bagian','Jabatan','HK_Normal','Gaji Pokok','T Jabatan','T M K','T Khusus','FOT','P_Hadir','P_Malam','Total Gaji','BPJSTk','BPJSKes','Pot_M','Total Potongan','Gaji Bersih'];
+window.unduhTemplateUpah = function(group){
+  const contoh = { 'No e-Ktp':'3201234567890123', PeriodeGaji: todayStr().slice(5,7) + '/' + todayStr().slice(0,4), KodeKaryawan:'2460-0001', NamaKaryawan:'Nama Karyawan',
+    Departemen:'Produksi', Bagian:'Finishing & Packing', Jabatan: group === 'operator' ? 'Operator' : 'Staff', HK_Normal:25, 'Gaji Pokok':3750000, 'T Jabatan':250000, 'T M K':0, 'T Khusus':0, FOT:0,
+    P_Hadir:100000, P_Malam:0, 'Total Gaji':4100000, BPJSTk:112500, BPJSKes:37500, Pot_M:0, 'Total Potongan':150000, 'Gaji Bersih':3950000 };
+  const ws = XLSX.utils.json_to_sheet([contoh], { header: TPL }), wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Upah');
+  XLSX.writeFile(wb, `Template_Upah_${group}.xlsx`);
+};
+
+// Upload upah dari Excel — dipakai Payroll Jabatan maupun Payroll Operator.
+// Format lengkap (semua kolom slip F.UMP.25-R0) → slip bentuk formulir; format ringkas (kolom inti saja) → slip standar.
+window.imporUpah = async function(input, group){
+  group = group === 'operator' ? 'operator' : 'jabatan';
+  const menuId = 'payroll_' + group;
   const file = input.files[0]; input.value = ''; if (!file) return;
+  if (!canAccess(menuId, 'c')) return alert('Anda tidak memiliki hak mengunggah upah.');
   try {
     const wb = XLSX.read(await file.arrayBuffer(), {type:'array'});
     const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''});
-    const kurang = KOL.filter(k => !rows[0] || !(k in rows[0]));
-    if (kurang.length) return alert('Kolom tidak ditemukan: ' + kurang.join(', '));
+    if (!rows.length) return alert('File Excel kosong.');
+    const kurang = INTI.filter(k => !(k in rows[0]));
+    if (kurang.length) return alert('Kolom wajib tidak ditemukan: ' + kurang.join(', ') + '\n\nGunakan tombol "Template Excel" untuk melihat format yang benar.');
+    const lengkap = KOL.every(k => k in rows[0]);
     const kar = DB.get('karyawan', []);
     const rilis = confirm('Langsung rilis slip ke akun karyawan?\nOK = rilis, Batal = simpan sebagai draft');
     const runs = DB.get('payroll_runs', []);
     let masuk = 0, tanpaNik = 0, asing = [], salah = 0, periode = '';
     rows.forEach(d => {
-      const m = String(d.PeriodeGaji).match(/^(\d{1,2})\/(\d{4})$/), nip = String(d.KodeKaryawan).trim();
-      if (!m || !nip) { salah++; return; }
-      periode = m[2] + '-' + m[1].padStart(2,'0');
+      const t = String(d.PeriodeGaji).trim();
+      const nip = String(d.KodeKaryawan).trim();
+      const mm = t.match(/^(\d{1,2})\/(\d{4})$/), ym = t.match(/^(\d{4})-(\d{1,2})$/);
+      const bln = mm ? mm[1] : (ym ? ym[2] : ''), thn = mm ? mm[2] : (ym ? ym[1] : '');
+      if (!bln || !nip) { salah++; return; }
+      periode = thn + '-' + bln.padStart(2,'0');
       const nik = nikKtp(d['No e-Ktp']), org = { nik, nip };
       if (!nik) tanpaNik++;
       // periode yang sama diganti; bulan lain tidak disentuh
-      const i = runs.findIndex(r => r.periode === periode && orangSama(org, r));
-      const a = (nik && kar.find(k => nikKtp(k.nik) === nik)) || kar.find(k => orangSama(k, org));
+      const i = runs.findIndex(r => r.group === group && r.periode === periode && orangSama(org, r));
+      const a = kar.find(k => nikSama(k.nik, nik) === true) || kar.find(k => orangSama(k, org));
       if (!a) asing.push(nip);
-      // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
-      const x = {}; KOL.forEach(k => x[k] = d[k]);
       const bpjs = num(d.BPJSTk) + num(d.BPJSKes), absen = num(d.Pot_M);
-      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group:'jabatan', periode, karId: a ? a.id : null, nip: a && a.nip ? a.nip : nip, nik: (a && nikKtp(a.nik)) || nik,
-        nama:d.NamaKaryawan, dept:d.Departemen, bagian:d.Bagian, jabatan:d.Jabatan, bank:a?.bank || '', rek:a?.rek || '',
+      const gajiBersih = num(d['Gaji Bersih']);
+      const totPot = ('Total Potongan' in d && d['Total Potongan'] !== '') ? num(d['Total Potongan']) : (bpjs + absen);
+      const totPend = ('Total Gaji' in d && d['Total Gaji'] !== '') ? num(d['Total Gaji']) : (gajiBersih + totPot);
+      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group, periode, karId: a ? a.id : null, nip: a && a.nip ? a.nip : nip, nik: (a && nikKtp(a.nik)) || nik,
+        nama: d.NamaKaryawan, dept: (a && a.dept) || d.Departemen || '', bagian: (a && a.bagian) || d.Bagian || '', jabatan: (a && a.jabatan) || d.Jabatan || '',
+        bank:a?.bank || '', rek:a?.rek || '',
         hadir:num(d.HK_Normal), telat:0, alpa:0, jamLembur:0, upahLembur:0, gapok:num(d['Gaji Pokok']),
         tunjJab:num(d['T Jabatan']), tunjTetap:num(d['T M K'])+num(d['T Khusus'])+num(d.FOT), bonus:num(d.P_Hadir)+num(d.P_Malam),
-        potAbsen:absen, potBpjs:bpjs, potPph:0, potLain:num(d['Total Potongan'])-bpjs-absen,
-        totalPendapatan:num(d['Total Gaji']), totalPotongan:num(d['Total Potongan']), gajiBersih:num(d['Gaji Bersih']),
-        catatan:'', authorized:rilis, authorizedBy: rilis ? currentUser.nama : '', authorizedAt: rilis ? todayStr() : '', x };
-      delete x['No e-Ktp'];
+        potAbsen:absen, potBpjs:bpjs, potPph:0, potLain: totPot - bpjs - absen,
+        totalPendapatan:totPend, totalPotongan:totPot, gajiBersih,
+        catatan:'', impor:true, authorized:rilis, authorizedBy: rilis ? currentUser.nama : '', authorizedAt: rilis ? todayStr() : '' };
+      if (i >= 0) { const lama = runs[i]; if (lama.cair && lama.authorized && rilis) { o.cair = lama.cair; o.cairAt = lama.cairAt; o.cairMetode = lama.cairMetode; o.cairBy = lama.cairBy; } }
+      if (lengkap) {
+        // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
+        const x = {}; KOL.forEach(k => x[k] = d[k]); delete x['No e-Ktp']; o.x = x;
+      }
       if (i >= 0) runs[i] = o; else runs.push(o);
       masuk++;
     });
     DB.set('payroll_runs', runs);
-    addLog('Impor Excel Upah', `${periode}: ${masuk} slip${rilis ? ' (dirilis)' : ''}`);
+    addLog('Impor Excel Upah ' + group, `${periode}: ${masuk} slip${rilis ? ' (dirilis)' : ''}`);
     await SYNC.flush();
     const belum = (localStorage.getItem(APP_PREFIX + '__outbox') || '').includes('payroll_runs');
-    if (periode) document.getElementById('sec-payroll_jabatan').dataset.periode = periode;
-    renderPayrollSection('jabatan');
-    alert(`${masuk} slip diimpor (${rilis ? 'sudah dirilis' : 'draft'}).\n${asing.length} orang tidak ada di Database Karyawan${asing.length ? ' (NIP ' + asing.slice(0,8).join(', ') + ')' : ''}.\n${tanpaNik} tanpa NIK 16 digit.\n${salah} baris tanpa periode/NIP.\n${belum ? '⚠ BELUM terkirim ke cloud, cek koneksi.' : '☁ Tidak ada antrean kirim.'}`);
+    if (periode) document.getElementById('sec-' + menuId).dataset.periode = periode;
+    renderPayrollSection(group);
+    alert(`${masuk} slip diimpor (${rilis ? 'sudah dirilis' : 'draft'}) — format ${lengkap ? 'lengkap (slip formulir)' : 'ringkas (slip standar)'}.\n${asing.length} orang tidak ada di Database Karyawan${asing.length ? ' (NIP ' + asing.slice(0,8).join(', ') + ')' : ''}.\n${tanpaNik} tanpa NIK 16 digit.\n${salah} baris tanpa periode/NIP.\n${belum ? '⚠ BELUM terkirim ke cloud, cek koneksi.' : '☁ Tidak ada antrean kirim.'}`);
   } catch(e) { alert('Gagal impor: ' + e.message); }
 };
 
@@ -5669,16 +5945,15 @@ window.renderPayrollSection = function(group){
     if (p) s0.dataset.periode = p;
   }
   render0(group);
-  if (group !== 'jabatan') return;
-  const c = document.getElementById('sec-payroll_jabatan');
-  if (canAccess('payroll_jabatan','c')) c.insertAdjacentHTML('afterbegin', '<label class="btn btn-primary-c mb-3"><i class="bi bi-upload me-1"></i> Upload Excel Upah<input type="file" accept=".xlsx,.xls" hidden onchange="imporUpah(this)"></label>');
+  const c = document.getElementById('sec-payroll_' + group);
+  if (c && canAccess('payroll_' + group, 'c')) c.insertAdjacentHTML('afterbegin', `<div class="d-flex gap-2 flex-wrap mb-3"><label class="btn btn-primary-c mb-0"><i class="bi bi-upload me-1"></i> Upload Excel Upah<input type="file" accept=".xlsx,.xls" hidden onchange="imporUpah(this,'${group}')"></label><button type="button" class="btn btn-outline-primary" onclick="unduhTemplateUpah('${group}')"><i class="bi bi-download me-1"></i> Template Excel</button></div>`);
   // slip hasil impor dikoreksi lewat upload ulang, bukan form hitung manual
-  DB.get('payroll_runs', []).filter(r => r.x).forEach(r => c.querySelector(`[onclick="openEditRunModal('${r.id}')"]`)?.remove());
+  if (c) DB.get('payroll_runs', []).filter(r => r.group === group && (r.x || r.impor)).forEach(r => c.querySelector(`[onclick="openEditRunModal('${r.id}')"]`)?.remove());
 };
 const gen0 = window.generatePayrollPeriode;
 window.generatePayrollPeriode = function(group){
   const p = document.getElementById('sec-payroll_' + group)?.dataset.periode;
-  if (DB.get('payroll_runs', []).some(r => r.x && r.group === group && r.periode === p)) return alert('Periode ini berisi data dari Excel. Upload ulang Excel untuk memperbaruinya.');
+  if (DB.get('payroll_runs', []).some(r => (r.x || r.impor) && r.group === group && r.periode === p)) return alert('Periode ini berisi data dari Excel. Upload ulang Excel untuk memperbaruinya.');
   gen0(group);
 };
 
