@@ -17,14 +17,36 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.4.0';
+const APP_VER = '2.5.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
   let timer = null;
+  // Setiap permintaan cloud dibatasi waktunya agar tidak menggantung saat jaringan buruk
+  const BATAS_MS = 20000;
+  function fetchBerbatas(url, opsi = {}){
+    if (navigator.onLine === false) return Promise.reject(new TypeError('Perangkat offline'));
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), BATAS_MS);
+    if (opsi.signal) opsi.signal.addEventListener('abort', () => c.abort());
+    // batas waktu tetap berlaku sampai isi balasan selesai diunduh
+    return fetch(url, { ...opsi, signal: c.signal })
+      .then(async r => new Response([101,204,205,304].includes(r.status) ? null : await r.blob(), { status:r.status, statusText:r.statusText, headers:r.headers }))
+      .finally(() => clearTimeout(t));
+  }
+  // Setelah gagal, jeda dulu (30 dtk, 60 dtk, ... maks 5 menit) sebelum mencoba lagi
+  let gagal = 0, tundaSampai = 0, ulang = null, sedangBaca = null;
+  const bolehCoba = () => navigator.onLine !== false && Date.now() >= tundaSampai;
+  function sukses(){ gagal = 0; tundaSampai = 0; clearTimeout(ulang); }
+  function tunda(){
+    const jeda = Math.min(30000 * 2 ** gagal++, 300000);
+    tundaSampai = Date.now() + jeda;
+    clearTimeout(ulang);
+    ulang = setTimeout(async () => { tundaSampai = 0; if (!cloudSiap) await hydrate(); flush(); }, jeda);
+  }
   try {
     if (SUPABASE_URL && !/GANTI/.test(SUPABASE_URL) && window.supabase) {
-      client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+      client = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { global:{ fetch: fetchBerbatas } });
       state = 'connecting'; msg = 'Menghubungkan ke cloud...';
     }
   } catch(e) { msg = e.message; }
@@ -68,7 +90,7 @@ const SYNC = (function(){
   }
 
   async function flush(){
-    if (!client || !cloudSiap || sibuk) return;   // jangan upload sebelum data cloud terbaca
+    if (!client || !cloudSiap || sibuk || !bolehCoba()) return;   // jangan upload sebelum data cloud terbaca
     const keys = antrean();
     if (!keys.length) { state = 'ok'; msg = 'Semua data tersinkron'; paint(); return; }
     sibuk = true;
@@ -93,12 +115,12 @@ const SYNC = (function(){
         if (sisa.includes(k)) { catat(k, JSON.parse(kirim[k])); v = gabung(k, JSON.parse(localStorage.getItem(r.key)), r.value); }
         localStorage.setItem(r.key, JSON.stringify(v)); catat(k, r.value);
       });
-      tulis++;
+      tulis++; sukses();
       simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
       state = 'ok'; msg = 'Tersinkron: ' + new Date().toLocaleTimeString('id-ID');
       if (antrean().length) jadwalkan();
-    } catch(e) { state = 'error'; msg = e.message; }
+    } catch(e) { state = 'error'; msg = e.message; tunda(); }
     sibuk = false; paint();
   }
 
@@ -110,8 +132,14 @@ const SYNC = (function(){
     else { state = 'error'; msg = 'Belum terkirim ke cloud'; paint(); }
   }
 
-  async function hydrate(){
-    if (!client) { paint(); return; }
+  // hanya satu pembacaan cloud yang berjalan pada satu waktu
+  function hydrate(){
+    if (!client) { paint(); return Promise.resolve(); }
+    if (sedangBaca) return sedangBaca;
+    if (!bolehCoba()) { state = 'error'; msg = 'Menggunakan cache lokal'; paint(); return Promise.resolve(); }
+    return sedangBaca = baca().finally(() => { sedangBaca = null; });
+  }
+  async function baca(){
     try {
       const awal = tulis;
       const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
@@ -120,22 +148,29 @@ const SYNC = (function(){
       const tertunda = antrean();
       data.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
-        if (!tertunda.includes(k)) { localStorage.setItem(r.key, JSON.stringify(r.value)); catat(k, r.value); }
+        if (tertunda.includes(k)) return;
+        const baru = JSON.stringify(r.value);
+        // data yang tidak berubah dilewati agar layar tidak tersendat
+        if (localStorage.getItem(r.key) === baru && localStorage.getItem(APP_PREFIX + '__base_' + k)) return;
+        localStorage.setItem(r.key, baru); catat(k, r.value);
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
         simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
           .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
-      cloudSiap = true; localStorage.setItem(PERNAH, '1');
+      cloudSiap = true; localStorage.setItem(PERNAH, '1'); sukses();
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
     } catch(e) {
-      state = 'error'; msg = 'Menggunakan cache lokal'; paint();
+      state = 'error'; msg = 'Menggunakan cache lokal'; paint(); tunda();
     }
   }
   function mulai(){ initSelesai = true; flush(); }
-  window.addEventListener('online', async () => { if (!cloudSiap) { await hydrate(); } flush(); });
-  return { klien: () => client, push, flush, hydrate, paint, mulai };
+  window.addEventListener('online', async () => { sukses(); if (!cloudSiap) { await hydrate(); } flush(); });
+  window.addEventListener('offline', () => { state = 'error'; msg = 'Perangkat offline'; paint(); });
+  // ketuk badge: paksa coba sekarang
+  async function paksa(){ sukses(); if (!cloudSiap) await hydrate(); await flush(); }
+  return { klien: () => client, push, flush, hydrate, paint, mulai, paksa };
 })();
 </script>
 
@@ -645,7 +680,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
   </div></div>
 </div>
 
-<div id="syncBadge" onclick="SYNC.flush()">💾 Mode Lokal</div>
+<div id="syncBadge" onclick="SYNC.paksa()">💾 Mode Lokal</div>
 
 <!-- ==================== LOGIN ==================== -->
 <div class="login-wrap" id="loginPage">
@@ -6362,7 +6397,10 @@ window.addEventListener('DOMContentLoaded', () => {
     if (inp){ inp.value = savedUser; previewLoginAvatar(savedUser); }
   }
 
-  await SYNC.hydrate();
+  // perangkat yang sudah punya data: tunggu cloud maks 3 detik, sisanya di latar belakang
+  const baca = SYNC.hydrate();
+  if (localStorage.getItem(APP_PREFIX + '__pernahSync')) await Promise.race([baca, new Promise(r => setTimeout(r, 3000))]);
+  else await baca;
   seedDatabase();
   if (DB.get('uiVer', 1) < 2){ DB.set('tema', TEMA_PRESETS[0]); DB.set('uiVer', 2); }
   const t2 = temaAktif(); applyTema(t2.p, t2.a, t2.b);
