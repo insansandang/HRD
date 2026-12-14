@@ -850,12 +850,37 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
     </div>
 
     <!-- 4. KEHADIRAN / ABSENSI KARYAWAN -->
+    <div class="section" id="sec-klinik">
+      <div class="panel">
+        <div class="panel-head"><h6><i class="bi bi-heart-pulse me-1"></i> Verifikasi Ketidakhadiran Karena Sakit (Unit Klinik)</h6></div>
+        <div class="panel-body">
+          <div class="alert alert-info py-2 small">Karyawan <b>tidak masuk dengan alasan sakit</b> berstatus <b>Sakit — menunggu keterangan Klinik</b>. Klinik <b>mengesahkan</b> (tetap Sakit) atau <b>menolak</b> (menjadi Alpa). Hari tanpa scan dan tanpa keterangan juga tampil di sini agar bisa dikonfirmasi.</div>
+          <div class="row g-2 mb-3">
+            <div class="col-md-3"><input type="text" class="form-control" id="kliCari" placeholder="🔍 Cari NIP / Nama..." oninput="renderKlinik()"></div>
+            <div class="col-6 col-md-2"><input type="date" class="form-control" id="kliDari" onchange="renderKlinik()"></div>
+            <div class="col-6 col-md-2"><input type="date" class="form-control" id="kliSampai" onchange="renderKlinik()"></div>
+            <div class="col-6 col-md-2"><select class="form-select" id="kliDept" onchange="renderKlinik()"><option value="">Semua Dept</option></select></div>
+            <div class="col-6 col-md-3"><select class="form-select" id="kliSt" onchange="renderKlinik()">
+              <option value="menunggu">Menunggu Klinik (Sakit)</option><option value="tanpa">Tanpa Keterangan (belum ada scan)</option>
+              <option value="sah">Sudah Disahkan</option><option value="tolak">Ditolak / Alpa</option><option value="">Semua</option></select></div>
+          </div>
+          <div class="row g-2 mb-3" id="kliCards"></div>
+          <div class="d-flex gap-2 flex-wrap mb-3" id="kliAksiMassal"></div>
+          <div class="table-responsive"><table class="table">
+            <thead><tr><th style="width:34px"><input type="checkbox" class="form-check-input" id="kliAll" onchange="kliPilihSemua(this.checked)"></th><th>Tanggal</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Shift</th><th>Status</th><th>Keterangan</th><th class="text-end">Aksi</th></tr></thead>
+            <tbody id="tblKlinik"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
     <div class="section" id="sec-absensi">
       <div class="panel">
         <div class="panel-head">
           <h6><i class="bi bi-fingerprint me-1"></i> Data Kehadiran &amp; Jam Absensi Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-secondary" onclick="openSettingJamModal()"><i class="bi bi-clock me-1"></i> Setting Jam Kerja</button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="openSettingShiftModal()"><i class="bi bi-calendar-week me-1"></i> Setting Shift</button>
+            <button class="btn btn-sm btn-success perm-create" onclick="openModalMesin()"><i class="bi bi-hdd-network me-1"></i> Import Mesin (.txt)</button>
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportAbsensiModal()"><i class="bi bi-file-earmark-arrow-up"></i> Upload Mesin / Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportAbsensiXLS()"><i class="bi bi-file-excel"></i> Export Rekap</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openAbsensiModal()"><i class="bi bi-plus-lg"></i> Input Manual</button>
@@ -877,6 +902,8 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
               <option value="Izin">Izin</option>
               <option value="Cuti">Cuti</option>
               <option value="Alpa">Alpa / Mangkir</option>
+              <option value="Dinas Luar">Dinas Luar</option>
+              <option value="Tidak Lengkap">Scan Tidak Lengkap</option>
             </select></div>
           </div>
           <div class="row g-2 mb-3" id="absSummaryCards"></div>
@@ -1340,6 +1367,7 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
               <div class="tab-pane fade" id="tKerja">
                 <div class="row g-3">
                   <div class="col-md-6"><label class="form-label">NIP (No. Induk Pegawai) *</label><input class="form-control" id="kNip" placeholder="cth: 2460-0111"></div>
+                  <div class="col-md-6"><label class="form-label">ID Mesin Absensi</label><input class="form-control" id="kIdAbsen" placeholder="cth: 5076 (kosongkan bila sama dengan NIP)"></div>
                   <div class="col-md-6"><label class="form-label">Status Kepegawaian *</label><select class="form-select" id="kStatusKar"><option>Tetap (PKWTT)</option><option>Kontrak (PKWT)</option><option>Harian Lepas</option><option>Magang</option><option>Outsourcing</option></select></div>
                   <div class="col-md-4"><label class="form-label">Departemen *</label><select class="form-select" id="kDept" onchange="updateBagianOptions('kDept','kBagian')"></select></div>
                   <div class="col-md-4"><label class="form-label">Bagian / Seksi</label><select class="form-select" id="kBagian"><option value="">- Pilih Bagian -</option></select></div>
@@ -1423,6 +1451,7 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
             <option value="Izin">Izin</option>
             <option value="Cuti">Cuti</option>
             <option value="Alpa">Alpa / Mangkir</option>
+            <option value="Dinas Luar">Dinas Luar</option>
           </select></div>
         </div>
         <div class="row g-2 mb-3" id="boxJamAbsensi">
@@ -1454,6 +1483,48 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
         <button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
         <button class="btn btn-success" onclick="prosesImportAbsensi()"><i class="bi bi-upload me-1"></i> Upload &amp; Hitung Otomatis</button>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== MODAL IMPORT ABSENSI MESIN (.TXT) ==================== -->
+<div class="modal fade" id="modalAbsMesin" tabindex="-1">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-hdd-network me-1"></i> Import Absensi Mesin (Report_Detail.txt)</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="alert alert-info py-2 small mb-3">
+          Kolom file (dipisah tab): <code>Tanggal (dd/mm/yyyy)</code> · <code>ID Mesin</code> · <code>Jam Masuk</code> · <code>Jam Pulang</code> · <code>Keterangan</code> (NR, KP, KS, KM, SD, Cuti, Dinas Luar, Istirahat, dst).
+          Status Hadir / Terlambat / Pulang Cepat dihitung otomatis dari <b>jadwal shift</b> (lihat tombol Setting Shift). Satpam memakai jadwal shift khusus (Non-Shift Satpam sama dengan unit lain). Shift malam yang lintas hari dicatat pada tanggal masuk.
+        </div>
+        <input type="file" class="form-control mb-3" id="mesinFile" accept=".txt,.csv,.tsv" onchange="bacaFileMesin(event)">
+        <div id="mesinInfo"></div>
+      </div>
+      <div class="modal-footer">
+        <div class="form-check me-auto small"><input class="form-check-input" type="checkbox" id="mesinTimpa"><label class="form-check-label" for="mesinTimpa">Timpa juga data hasil input manual pada tanggal yang sama</label></div>
+        <button class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>
+        <button class="btn btn-success" id="btnProsesMesin" onclick="prosesMesin()" disabled><i class="bi bi-upload me-1"></i> Import &amp; Hitung Otomatis</button>
+      </div>
+    </div>
+  </div>
+</div>
+<datalist id="dlKarAbs"></datalist>
+
+<!-- ==================== MODAL SETTING SHIFT ==================== -->
+<div class="modal fade" id="modalSettingShift" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-calendar-week me-1"></i> Setting Jadwal Shift</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="row g-2 align-items-center small fw-bold text-muted mb-1"><div class="col-4">Shift</div><div class="col-4">Jam Masuk</div><div class="col-4">Jam Pulang</div></div>
+        <div id="shiftRows"></div>
+        <hr class="my-3">
+        <div class="fw-bold mb-1"><i class="bi bi-shield-check me-1"></i> Jadwal Shift Khusus Satpam</div>
+        <div class="small text-muted mb-2">Berlaku untuk karyawan dengan jabatan/bagian/departemen berisi: satpam, security, keamanan. Non-Shift Satpam memakai jadwal Non-Shift di atas.</div>
+        <div id="shiftRowsSatpam"></div>
+        <div class="small text-muted mt-3">Toleransi keterlambatan / pulang cepat memakai pengaturan di <b>Setting Jam Kerja</b>.</div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanSettingShift()">Simpan</button></div>
     </div>
   </div>
 </div>
@@ -1897,6 +1968,7 @@ const MENU_CATALOG = [
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
   { id:'idcard', label:'Cetak ID Card', icon:'bi-person-vcard', group:'Kepegawaian', render:()=>renderIdCard() },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
+  { id:'klinik', label:'Verifikasi Sakit (Klinik)', icon:'bi-heart-pulse', group:'Kepegawaian' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
   { id:'payroll_jabatan', label:'Payroll Karyawan Jabatan', icon:'bi-cash-stack', group:'Payroll & Penggajian' },
@@ -1959,6 +2031,8 @@ const DEFAULT_ROLES = {
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   }
 };
+// Role unit Klinik: menu karyawan (ESS) + verifikasi sakit; absensi hanya lihat
+DEFAULT_ROLES['Klinik'] = Object.assign(JSON.parse(JSON.stringify(DEFAULT_ROLES['Karyawan'] || {})), { absensi:{v:1,c:0,e:0,d:0}, klinik:{v:1,c:0,e:1,d:0} });
 
 // Urutan menu per role. Menu baru di MENU_CATALOG otomatis muncul di urutan paling bawah.
 function orderedMenus(role){
@@ -1979,7 +2053,7 @@ function lengkapiRoles(){
   }
   let changed = false;
   const ESS = ['Karyawan','Kepala Seksi','Kepala Bagian'];
-  ['Kepala Seksi','Kepala Bagian','Payroll Jabatan','Payroll Operator'].forEach(n => {
+  ['Kepala Seksi','Kepala Bagian','Payroll Jabatan','Payroll Operator','Klinik'].forEach(n => {
     if (!roles[n] && DEFAULT_ROLES[n]) { roles[n] = JSON.parse(JSON.stringify(DEFAULT_ROLES[n])); changed = true; }
   });
   Object.keys(roles).forEach(n => {
@@ -1994,6 +2068,7 @@ function lengkapiRoles(){
     isi('cutisaya', ess ? {v:1,c:1,e:n!=='Karyawan'?1:0,d:0} : Z());
     isi('idcard',   {v:adm?1:0,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('pengumuman', {v:1,c:adm?1:0,e:adm?1:0,d:adm?1:0});
+    isi('klinik', adm ? {v:1,c:0,e:1,d:0} : Z());
     isi('slipsaya', {v:ess?1:0,c:0,e:0,d:0});
     isi('payroll_jabatan',  sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
     isi('payroll_operator', sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
@@ -2519,6 +2594,7 @@ function goPage(pageId){
   if (pageId === 'payroll_operator') renderPayrollSection('operator');
   if (pageId === 'karyawan') renderKaryawan();
   if (pageId === 'absensi') initAbsensiPage();
+  if (pageId === 'klinik') initKlinik();
   if (pageId === 'cuti') renderCutiPage();
   if (pageId === 'karir') renderKarir();
   if (pageId === 'master') renderMaster();
@@ -2543,7 +2619,7 @@ function renderDashboard(){
   const aktif = list.filter(x => x.status === 'aktif');
   const tetap = aktif.filter(x => (x.statusKar||'').includes('Tetap')).length;
   const kontrak = aktif.filter(x => (x.statusKar||'').includes('Kontrak')).length;
-  const absToday = DB.get('absensi', []).filter(x => x.tgl === todayStr() && ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'].includes(x.status)).length;
+  const absToday = DB.get('absensi', []).filter(x => x.tgl === todayStr() && STATUS_HADIR.includes(x.status)).length;
   const cutiAll = DB.get('cuti', []);
   const cutiToday = cutiAll.filter(c => c.status === 'Disetujui' && c.mulai <= todayStr() && c.selesai >= todayStr()).length;
   const cutiPending = cutiAll.filter(c => c.status !== 'Disetujui' && c.status !== 'Ditolak').length;
@@ -2972,7 +3048,7 @@ function openKaryawanModal(id){
   document.getElementById('karId').value = id || '';
   document.getElementById('karFotoData').value = '';
   document.getElementById('karFotoPrev').innerHTML = '?';
-  ['kNama','kNik','kTempatLahir','kTglLahir','kAgama','kNikah','kGolDarah','kPendidikan','kNip','kTglMasuk','kTglAkhirKontrak','kHp','kEmail','kAlamat','kDomisili','kDaruratNama','kDaruratHp','kBank','kRek','kNpwp','kBpjsTk','kBpjsKes','kWaris','kWarisHub','kWarisHp']
+  ['kNama','kNik','kTempatLahir','kTglLahir','kAgama','kNikah','kGolDarah','kPendidikan','kNip','kIdAbsen','kTglMasuk','kTglAkhirKontrak','kHp','kEmail','kAlamat','kDomisili','kDaruratNama','kDaruratHp','kBank','kRek','kNpwp','kBpjsTk','kBpjsKes','kWaris','kWarisHub','kWarisHp']
     .forEach(f => document.getElementById(f).value = '');
   document.getElementById('kJk').value = 'L';
   document.getElementById('kStatus').value = 'aktif';
@@ -2982,7 +3058,7 @@ function openKaryawanModal(id){
   if (id){
     const a = DB.get('karyawan', []).find(x => x.id == id);
     if (!a) return;
-    const map = { kNama:'nama', kJk:'jk', kNik:'nik', kTempatLahir:'tempatLahir', kTglLahir:'tglLahir', kAgama:'agama', kNikah:'statusNikah', kGolDarah:'golDarah', kPendidikan:'pendidikan', kNip:'nip', kStatusKar:'statusKar', kDept:'dept', kJabatan:'jabatan', kTglMasuk:'tglMasuk', kTglAkhirKontrak:'tglAkhirKontrak', kStatus:'status', kHp:'hp', kEmail:'email', kAlamat:'alamat', kDomisili:'domisili', kDaruratNama:'daruratNama', kDaruratHp:'daruratHp', kBank:'bank', kRek:'rek', kNpwp:'npwp', kBpjsTk:'bpjsTk', kBpjsKes:'bpjsKes', kWaris:'waris', kWarisHub:'warisHub', kWarisHp:'warisHp' };
+    const map = { kNama:'nama', kJk:'jk', kNik:'nik', kTempatLahir:'tempatLahir', kTglLahir:'tglLahir', kAgama:'agama', kNikah:'statusNikah', kGolDarah:'golDarah', kPendidikan:'pendidikan', kNip:'nip', kIdAbsen:'idAbsen', kStatusKar:'statusKar', kDept:'dept', kJabatan:'jabatan', kTglMasuk:'tglMasuk', kTglAkhirKontrak:'tglAkhirKontrak', kStatus:'status', kHp:'hp', kEmail:'email', kAlamat:'alamat', kDomisili:'domisili', kDaruratNama:'daruratNama', kDaruratHp:'daruratHp', kBank:'bank', kRek:'rek', kNpwp:'npwp', kBpjsTk:'bpjsTk', kBpjsKes:'bpjsKes', kWaris:'waris', kWarisHub:'warisHub', kWarisHp:'warisHp' };
     Object.entries(map).forEach(([elId, key]) => { if (a[key] !== undefined) document.getElementById(elId).value = a[key]; });
     const isSame = !!(a.alamat && a.domisili && a.alamat.trim() === a.domisili.trim());
     document.getElementById('kDomisiliSama').checked = isSame;
@@ -3052,7 +3128,7 @@ function simpanKaryawan(){
     id: id ? +id : uid(),
     nama, jk: g('kJk'), nik, tempatLahir: g('kTempatLahir'), tglLahir: g('kTglLahir'),
     agama: g('kAgama'), statusNikah: g('kNikah'), golDarah: g('kGolDarah'), pendidikan: g('kPendidikan'),
-    nip, statusKar: g('kStatusKar'), dept: g('kDept'), bagian: g('kBagian'), jabatan: g('kJabatan'),
+    nip, idAbsen: g('kIdAbsen'), statusKar: g('kStatusKar'), dept: g('kDept'), bagian: g('kBagian'), jabatan: g('kJabatan'),
     tglMasuk, tglAkhirKontrak: g('kTglAkhirKontrak'), status: g('kStatus'),
     hp: g('kHp'), email: g('kEmail'), alamat: g('kAlamat'), domisili: g('kDomisili'),
     daruratNama: g('kDaruratNama'), daruratHp: g('kDaruratHp'),
@@ -3344,6 +3420,289 @@ function hitungMetrikAbsensi(jamIn, jamOut, manualStatus){
   return { durasi, telatMnt, cepatMnt, status };
 }
 
+
+// ==================== ABSENSI SHIFT — IMPORT MESIN (.TXT) ====================
+const STATUS_HADIR = ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat','Dinas Luar','Tidak Lengkap'];
+const DEF_SHIFT = { pagi:{masuk:'06:00',pulang:'14:00'}, siang:{masuk:'14:00',pulang:'22:00'}, malam:{masuk:'22:00',pulang:'06:00'}, nonshift:{masuk:'08:00',pulang:'16:15'} };
+// Jadwal khusus Satpam hanya untuk shift; Non-Shift Satpam memakai jadwal normal (08:00–16:15) seperti unit lain
+const DEF_SATPAM = { pagi:{masuk:'07:00',pulang:'15:00'}, siang:{masuk:'15:00',pulang:'23:00'}, malam:{masuk:'23:00',pulang:'07:00'} };
+const SHIFT_SATPAM = ['pagi','siang','malam'];
+const SHIFT_LABEL = { pagi:'Pagi', siang:'Siang', malam:'Malam', nonshift:'Non-Shift' };
+// Arti kode keterangan pada laporan mesin
+const KODE_ABSEN = {
+  'nr':{k:'kerja',shift:'nonshift',arti:'Normal (Non-Shift)'}, 'nrs':{k:'kerja',shift:'nonshift',arti:'Normal (Non-Shift)'},
+  'kp':{k:'kerja',shift:'pagi',arti:'Kerja Shift Pagi'}, 'ks':{k:'kerja',shift:'siang',arti:'Kerja Shift Siang'}, 'km':{k:'kerja',shift:'malam',arti:'Kerja Shift Malam'},
+  'sd':{k:'sakit',arti:'Sakit — menunggu keterangan Klinik'},
+  'cuti tahunan':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ct':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ci':{k:'cuti',ket:'Cuti Istimewa',arti:'Cuti Istimewa'},
+  'dinas luar':{k:'dl',arti:'Dinas Luar (dihitung hadir)'},
+  'istirahat':{k:'libur',arti:'Hari istirahat (tidak disimpan)'}, 'tidak terjadwal':{k:'libur',arti:'Tidak terjadwal (tidak disimpan)'}
+};
+const normKode = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+const adalahSatpam = k => !!k && /satpam|security|sekuriti|keamanan/i.test([k.jabatan, k.bagian, k.dept].join(' '));
+function getShiftCfg(){
+  const c = DB.get('jamShift', {}) || {}, g = key => Object.assign({}, DEF_SHIFT[key], c[key] || {});
+  const sp = key => Object.assign({}, DEF_SATPAM[key], (c.satpam || {})[key] || {});
+  return { pagi:g('pagi'), siang:g('siang'), malam:g('malam'), nonshift:g('nonshift'), satpam:{ pagi:sp('pagi'), siang:sp('siang'), malam:sp('malam') } };
+}
+function hitungDurasi(jamIn, jamOut){
+  const a = timeToMin(jamIn), b = timeToMin(jamOut); if (a === null || b === null) return '-';
+  let d = b - a; if (d < 0) d += 1440; return `${Math.floor(d / 60)}j ${d % 60}m`;
+}
+// Hitung status berdasarkan jadwal shift (mendukung shift malam lintas hari & jadwal satpam +1 jam)
+function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut){
+  const cfg = getShiftCfg();
+  const sh = (satpam && cfg.satpam[shiftKey]) ? cfg.satpam[shiftKey] : (cfg[shiftKey] || cfg.nonshift);   // Satpam: jadwal khusus hanya utk shift
+  const tol = +((DB.get('jamKerja', { toleransi:15 }) || {}).toleransi ?? 15);
+  const sIn = timeToMin(sh.masuk); let sOut = timeToMin(sh.pulang);
+  if (sOut <= sIn) sOut += 1440;
+  let mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
+  if (mIn !== null && sIn >= 1200 && mIn < 600) mIn += 1440;                 // masuk lewat tengah malam pada shift malam
+  if (mOut !== null) { if (mIn !== null ? mOut < mIn : (sOut > 1440 && mOut < 720)) mOut += 1440; }
+  const telatMnt = (mIn !== null && mIn > sIn + tol) ? mIn - sIn : 0;
+  const cepatMnt = (mOut !== null && mOut < sOut - tol) ? sOut - mOut : 0;
+  let status = 'Hadir';
+  if (telatMnt && cepatMnt) status = 'Telat & Pulang Cepat'; else if (telatMnt) status = 'Terlambat'; else if (cepatMnt) status = 'Pulang Cepat';
+  const f = m => String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+  return { telatMnt, cepatMnt, status, jadwal: f(sIn) + '–' + f(sOut) };
+}
+
+// ---- Pencocokan ID mesin → karyawan (idAbsen → NIP → bagian angka NIP yang unik) ----
+const kunciAngka = s => String(s ?? '').replace(/\D/g, '').replace(/^0+/, '');
+function pencocokKaryawan(kars){
+  const a = new Map(), b = new Map(), c = new Map();
+  const tambah = (m, key, k) => { if (!key) return; (m.get(key) || m.set(key, []).get(key)).push(k); };
+  kars.forEach(k => {
+    String(k.idAbsen || '').split(/[,;\s]+/).forEach(x => tambah(a, kunciAngka(x), k));
+    tambah(b, kunciAngka(k.nip), k);
+    String(k.nip || '').split(/\D+/).forEach(x => tambah(c, x.replace(/^0+/, ''), k));
+  });
+  const uniq = arr => arr && new Set(arr.map(x => x.id)).size === 1 ? arr[0] : null;
+  const memo = new Map();
+  return id => {
+    if (memo.has(id)) return memo.get(id);
+    const key = kunciAngka(id);
+    const hasil = uniq(a.get(key)) || uniq(b.get(key)) || uniq(c.get(key)) || null;
+    memo.set(id, hasil); return hasil;
+  };
+}
+const fmtJamMesin = v => { const m = String(v || '').match(/(\d{1,2}):(\d{2})/); return m ? m[1].padStart(2, '0') + ':' + m[2] : ''; };
+function parseLaporanMesin(text){
+  const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) return [];
+  const delim = lines[0].includes('\t') ? '\t' : (lines[0].includes(';') ? ';' : ',');
+  const out = [];
+  lines.forEach(l => {
+    const c = l.split(delim).map(x => x.trim());
+    let m = c[0].match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/), tgl = '';
+    if (m) tgl = `${m[3]}-${m[2].padStart(2,'0')}-${m[1].padStart(2,'0')}`;
+    else if ((m = c[0].match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) tgl = `${m[1]}-${m[2].padStart(2,'0')}-${m[3].padStart(2,'0')}`;
+    if (!tgl || !c[1]) return;
+    out.push({ tgl, id: c[1], jin: fmtJamMesin(c[2]), jout: fmtJamMesin(c[3]), kode: (c[4] || '').trim() });
+  });
+  return out;
+}
+
+let MESIN = { rows: [], tdkCocok: new Map() };
+function openModalMesin(){
+  MESIN = { rows: [], tdkCocok: new Map() };
+  document.getElementById('mesinFile').value = ''; document.getElementById('mesinInfo').innerHTML = '';
+  document.getElementById('btnProsesMesin').disabled = true;
+  document.getElementById('dlKarAbs').innerHTML = DB.get('karyawan', []).map(k => `<option value="${esc(k.nip)} — ${esc(k.nama)}"></option>`).join('');
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalAbsMesin')).show();
+}
+function bacaFileMesin(e){
+  const f = e.target.files[0]; if (!f) return;
+  const rd = new FileReader();
+  rd.onload = ev => { MESIN.rows = parseLaporanMesin(String(ev.target.result)); analisaMesin(); };
+  rd.readAsText(f);
+}
+function analisaMesin(){
+  const box = document.getElementById('mesinInfo'), rows = MESIN.rows;
+  if (!rows.length){ box.innerHTML = '<div class="alert alert-danger py-2 small">Tidak ada baris yang terbaca. Pastikan format kolom: Tanggal, ID, Jam Masuk, Jam Pulang, Keterangan.</div>'; document.getElementById('btnProsesMesin').disabled = true; return; }
+  const kars = DB.get('karyawan', []), cocok = pencocokKaryawan(kars);
+  const perId = new Map(), kode = new Map();
+  let tmin = rows[0].tgl, tmax = rows[0].tgl;
+  rows.forEach(r => {
+    perId.set(r.id, (perId.get(r.id) || 0) + 1);
+    const kk = normKode(r.kode); if (!kode.has(kk)) kode.set(kk, { label: r.kode || '(kosong)', n: 0 }); kode.get(kk).n++;
+    if (r.tgl < tmin) tmin = r.tgl; if (r.tgl > tmax) tmax = r.tgl;
+  });
+  const tdk = new Map([...perId].filter(([id]) => !cocok(id)));
+  MESIN.tdkCocok = tdk;
+  const idCocok = perId.size - tdk.size, barisTdk = [...tdk.values()].reduce((a, b) => a + b, 0);
+  const asing = [...kode].filter(([k]) => !KODE_ABSEN[k]);
+  box.innerHTML = `
+    <div class="row g-2 mb-3">
+      <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">BARIS</small><div class="fs-5 fw-bold">${rows.length.toLocaleString('id-ID')}</div><div class="small text-muted">${tglID(tmin)} – ${tglID(tmax)}</div></div></div>
+      <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">ID MESIN</small><div class="fs-5 fw-bold">${perId.size}</div></div></div>
+      <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">ID COCOK KARYAWAN</small><div class="fs-5 fw-bold text-success">${idCocok}</div></div></div>
+      <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">ID BELUM COCOK</small><div class="fs-5 fw-bold ${tdk.size ? 'text-danger' : 'text-success'}">${tdk.size}</div><div class="small text-muted">${barisTdk} baris dilewati</div></div></div>
+    </div>
+    <div class="row g-3">
+      <div class="col-lg-5"><div class="fw-bold small mb-1">Arti kode keterangan</div><div class="table-responsive" style="max-height:260px"><table class="table table-sm"><thead><tr><th>Kode</th><th>Arti</th><th class="text-end">Baris</th></tr></thead><tbody>
+        ${[...kode.values()].sort((a, b) => b.n - a.n).map(v => { const d = KODE_ABSEN[normKode(v.label)]; return `<tr><td><code>${esc(v.label)}</code></td><td class="small ${d ? '' : 'text-danger'}">${d ? esc(d.arti) : 'Tidak dikenal — dilewati'}</td><td class="text-end">${v.n}</td></tr>`; }).join('')}
+      </tbody></table></div>${asing.length ? '<div class="small text-danger">Kode tidak dikenal tidak diimpor.</div>' : ''}</div>
+      <div class="col-lg-7">
+        <div class="d-flex justify-content-between align-items-center mb-1"><div class="fw-bold small">ID mesin yang belum cocok dengan karyawan</div>
+          ${tdk.size ? `<div class="d-flex gap-1"><button class="btn btn-sm btn-outline-primary" onclick="unduhIdBelumCocok()"><i class="bi bi-download"></i> Excel</button><label class="btn btn-sm btn-outline-success mb-0"><i class="bi bi-upload"></i> Upload Pemetaan<input type="file" hidden accept=".xlsx,.xls" onchange="unggahPemetaanAbsen(this)"></label></div>` : ''}</div>
+        ${tdk.size ? `<div class="small text-muted mb-1">Pilih karyawan untuk tiap ID (ketik NIP/nama), lalu <b>Simpan Pemetaan</b>. ID tersimpan di Profil Karyawan (kolom ID Mesin Absensi) sehingga import berikutnya otomatis cocok.</div>
+          <div class="table-responsive" style="max-height:230px"><table class="table table-sm"><thead><tr><th style="width:90px">ID Mesin</th><th style="width:60px">Baris</th><th>Karyawan</th></tr></thead><tbody>
+          ${[...tdk].slice(0, 200).map(([id, n]) => `<tr><td><code>${esc(id)}</code></td><td>${n}</td><td><input class="form-control form-control-sm inp-map" data-id="${esc(id)}" list="dlKarAbs" placeholder="ketik NIP / nama..."></td></tr>`).join('')}
+          </tbody></table></div>${tdk.size > 200 ? `<div class="small text-muted">Menampilkan 200 dari ${tdk.size} ID. Untuk sisanya gunakan Excel &amp; Upload Pemetaan.</div>` : ''}
+          <button class="btn btn-sm btn-primary-c mt-2" onclick="simpanPemetaanMesin()"><i class="bi bi-link-45deg me-1"></i> Simpan Pemetaan</button>`
+          : '<div class="alert alert-success py-2 small mb-0">Semua ID mesin sudah cocok dengan data karyawan.</div>'}
+      </div>
+    </div>`;
+  document.getElementById('btnProsesMesin').disabled = idCocok === 0;
+}
+function tambahIdAbsen(k, id){
+  const ada = String(k.idAbsen || '').split(/[,;\s]+/).filter(Boolean);
+  if (!ada.some(x => kunciAngka(x) === kunciAngka(id))) { ada.push(id); k.idAbsen = ada.join(', '); return true; }
+  return false;
+}
+function simpanPemetaanMesin(){
+  const kars = DB.get('karyawan', []), peta = new Map(kars.map(k => [`${k.nip} — ${k.nama}`, k]));
+  let n = 0;
+  document.querySelectorAll('#mesinInfo .inp-map').forEach(inp => {
+    const v = inp.value.trim(); if (!v) return;
+    const k = peta.get(v); if (k && tambahIdAbsen(k, inp.dataset.id)) n++;
+  });
+  if (!n) { alert('Belum ada pasangan yang dipilih (pilih dari daftar saran NIP — Nama).'); return; }
+  DB.set('karyawan', kars); toast(`✅ ${n} ID mesin dipetakan ke karyawan.`); analisaMesin();
+}
+function unduhIdBelumCocok(){
+  const rows = [...MESIN.tdkCocok].map(([id, n]) => ({ ID_Absen: id, Jumlah_Baris: n, NIP: '' }));
+  const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pemetaan');
+  XLSX.writeFile(wb, 'ID_Mesin_Belum_Cocok.xlsx');
+}
+async function unggahPemetaanAbsen(input){
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+    const kars = DB.get('karyawan', []); let n = 0, gagal = 0;
+    rows.forEach(r => {
+      const id = String(r.ID_Absen ?? r['ID Absen'] ?? r.ID ?? '').trim(), nip = String(r.NIP ?? r.nip ?? '').trim(), nik = nikKtp(r.NIK ?? r.nik);
+      if (!id || (!nip && !nik)) return;
+      const k = kars.find(x => (nip && normNip(x.nip) === normNip(nip)) || (nik && nikSama(x.nik, nik) === true));
+      if (k && tambahIdAbsen(k, id)) n++; else if (!k) gagal++;
+    });
+    DB.set('karyawan', kars); toast(`✅ ${n} ID dipetakan${gagal ? `, ${gagal} baris NIP/NIK tidak ditemukan` : ''}.`); analisaMesin();
+  } catch(e) { alert('Gagal membaca file pemetaan: ' + e.message); }
+}
+
+function prosesMesin(){
+  if (!MESIN.rows.length) return;
+  const kars = DB.get('karyawan', []), cocok = pencocokKaryawan(kars);
+  const timpa = document.getElementById('mesinTimpa').checked;
+  const list = DB.get('absensi', []), exist = new Map(list.map((r, i) => [r.karId + '|' + r.tgl, i]));
+  let nid = uid(); const st = { baru:0, update:0, libur:0, tdkCocok:0, asing:0, lindung:0, sakit:0, alpa:0, lengkap:0 };
+  const kodeAsing = new Set();
+  MESIN.rows.forEach(r => {
+    const k = cocok(r.id); if (!k) { st.tdkCocok++; return; }
+    const info = KODE_ABSEN[normKode(r.kode)];
+    if (!info) { st.asing++; kodeAsing.add(r.kode); return; }
+    if (info.k === 'libur') { st.libur++; return; }
+    const rec = { karId: k.id, tgl: r.tgl, jamIn: r.jin, jamOut: r.jout, telatMnt: 0, cepatMnt: 0, src: 'm' };
+    if (info.k === 'kerja') {
+      rec.sh = info.shift;
+      if (!r.jin && !r.jout) { rec.status = 'Alpa'; rec.klinik = 'tanpa'; rec.ket = 'Tidak ada scan (jadwal ' + SHIFT_LABEL[info.shift] + ') — belum ada keterangan'; st.alpa++; }
+      else {
+        const m = hitungAbsensiShift(info.shift, adalahSatpam(k), r.jin, r.jout);
+        rec.telatMnt = m.telatMnt; rec.cepatMnt = m.cepatMnt; rec.status = m.status;
+        if (!r.jin || !r.jout) { rec.status = 'Tidak Lengkap'; rec.ket = 'Scan ' + (r.jin ? 'pulang' : 'masuk') + ' kosong — perlu dikoreksi'; st.lengkap++; }
+        else if (adalahSatpam(k) && SHIFT_SATPAM.includes(info.shift)) rec.ket = 'Jadwal satpam ' + m.jadwal;
+      }
+    } else if (info.k === 'cuti') { rec.status = 'Cuti'; rec.ket = info.ket; }
+    else if (info.k === 'dl') { rec.status = 'Dinas Luar'; rec.ket = 'Dinas Luar'; }
+    else if (info.k === 'sakit') { rec.status = 'Sakit'; rec.klinik = 'menunggu'; rec.ket = 'Menunggu keterangan dari Klinik'; st.sakit++; }
+    const key = k.id + '|' + r.tgl, ix = exist.get(key);
+    if (ix !== undefined) {
+      const lama = list[ix];
+      if ((lama.src !== 'm' && !timpa) || lama.klinik === 'sah' || lama.klinik === 'tolak') { st.lindung++; return; }
+      rec.id = lama.id; list[ix] = rec; st.update++;
+    } else { rec.id = nid++; exist.set(key, list.length); list.push(rec); st.baru++; }
+  });
+  try { DB.set('absensi', list); }
+  catch(e) { alert('Gagal menyimpan: penyimpanan browser penuh. Hapus data absensi lama atau gunakan rentang periode lebih kecil.\n' + e.message); return; }
+  addLog('Import Absensi Mesin', `${st.baru} baru, ${st.update} diperbarui, ${st.tdkCocok} baris ID tidak cocok`);
+  bootstrap.Modal.getInstance(document.getElementById('modalAbsMesin')).hide();
+  renderAbsensi();
+  alert(`Import absensi selesai.\n\nBaris baru: ${st.baru}\nDiperbarui: ${st.update}\nSakit menunggu Klinik: ${st.sakit}\nTidak ada scan (Alpa/tanpa keterangan): ${st.alpa}\nScan tidak lengkap: ${st.lengkap}\nHari istirahat/tidak terjadwal (tidak disimpan): ${st.libur}\nDilindungi (manual / keputusan Klinik): ${st.lindung}\nDilewati — ID belum cocok: ${st.tdkCocok} baris\nDilewati — kode tidak dikenal: ${st.asing}${kodeAsing.size ? ' (' + [...kodeAsing].join(', ') + ')' : ''}`);
+}
+
+// ---- Setting shift ----
+function openSettingShiftModal(){
+  const c = getShiftCfg();
+  document.getElementById('shiftRows').innerHTML = Object.keys(SHIFT_LABEL).map(k => `<div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">${SHIFT_LABEL[k]}</div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_in" value="${c[k].masuk}"></div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_out" value="${c[k].pulang}"></div></div>`).join('');
+  document.getElementById('shiftRowsSatpam').innerHTML = SHIFT_SATPAM.map(k => `<div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">Satpam ${SHIFT_LABEL[k]}</div><div class="col-4"><input type="time" class="form-control" id="sp_${k}_in" value="${c.satpam[k].masuk}"></div><div class="col-4"><input type="time" class="form-control" id="sp_${k}_out" value="${c.satpam[k].pulang}"></div></div>`).join('');
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSettingShift')).show();
+}
+function simpanSettingShift(){
+  const cfg = {};
+  Object.keys(SHIFT_LABEL).forEach(k => cfg[k] = { masuk: document.getElementById(`sh_${k}_in`).value || DEF_SHIFT[k].masuk, pulang: document.getElementById(`sh_${k}_out`).value || DEF_SHIFT[k].pulang });
+  cfg.satpam = {};
+  SHIFT_SATPAM.forEach(k => cfg.satpam[k] = { masuk: document.getElementById(`sp_${k}_in`).value || DEF_SATPAM[k].masuk, pulang: document.getElementById(`sp_${k}_out`).value || DEF_SATPAM[k].pulang });
+  DB.set('jamShift', cfg);
+  bootstrap.Modal.getInstance(document.getElementById('modalSettingShift')).hide();
+  toast('✅ Jadwal shift disimpan. Berlaku untuk import berikutnya.');
+}
+
+// ==================== VERIFIKASI SAKIT (UNIT KLINIK) ====================
+const KLI_SEL = new Set();
+function initKlinik(){
+  const sel = document.getElementById('kliDept');
+  if (sel && sel.options.length <= 1) DB.get('depts', []).forEach(d => sel.insertAdjacentHTML('beforeend', `<option>${esc(d)}</option>`));
+  renderKlinik();
+}
+function klinikFiltered(){
+  const q = normTeks(document.getElementById('kliCari').value), d1 = document.getElementById('kliDari').value, d2 = document.getElementById('kliSampai').value;
+  const dept = document.getElementById('kliDept').value, st = document.getElementById('kliSt').value;
+  const byId = new Map(DB.get('karyawan', []).map(k => [String(k.id), k]));
+  return DB.get('absensi', []).filter(r => r.klinik).map(r => ({ r, k: byId.get(String(r.karId)) || {} })).filter(({ r, k }) =>
+    (!st || r.klinik === st) && (!d1 || r.tgl >= d1) && (!d2 || r.tgl <= d2) &&
+    (!dept || normTeks(k.dept) === normTeks(dept)) && (!q || normTeks(`${k.nama} ${k.nip}`).includes(q))
+  ).sort((a, b) => a.r.tgl.localeCompare(b.r.tgl) || String(a.k.nama).localeCompare(String(b.k.nama)));
+}
+function renderKlinik(){
+  const all = DB.get('absensi', []).filter(r => r.klinik), canE = canAccess('klinik', 'e');
+  const c = x => all.filter(r => r.klinik === x).length;
+  document.getElementById('kliCards').innerHTML = [['MENUNGGU KLINIK', c('menunggu'), 'text-warning'], ['TANPA KETERANGAN', c('tanpa'), 'text-danger'], ['DISAHKAN', c('sah'), 'text-success'], ['DITOLAK (ALPA)', c('tolak'), 'text-secondary']]
+    .map(([l, v, cl]) => `<div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">${l}</small><div class="fs-5 fw-bold ${cl}">${v}</div></div></div>`).join('');
+  const list = klinikFiltered(), tampil = list.slice(0, 400);
+  const ids = new Set(list.map(x => x.r.id)); [...KLI_SEL].forEach(i => { if (!ids.has(i)) KLI_SEL.delete(i); });
+  document.getElementById('kliAksiMassal').innerHTML = canE ? `<button class="btn btn-sm btn-success" onclick="kliPutus('sah')"><i class="bi bi-check2-circle me-1"></i> Sahkan Sakit (terpilih: ${KLI_SEL.size})</button><button class="btn btn-sm btn-outline-danger" onclick="kliPutus('tolak')"><i class="bi bi-x-circle me-1"></i> Tolak → Alpa (terpilih: ${KLI_SEL.size})</button>` : '';
+  const badge = { menunggu:['pending','Menunggu Klinik'], tanpa:['inactive','Tanpa Keterangan'], sah:['active','Sakit Sah'], tolak:['inactive','Ditolak'] };
+  document.getElementById('tblKlinik').innerHTML = tampil.length ? tampil.map(({ r, k }) => `<tr>
+    <td>${canE ? `<input type="checkbox" class="form-check-input" ${KLI_SEL.has(r.id) ? 'checked' : ''} onchange="kliPilih(${r.id}, this.checked)">` : ''}</td>
+    <td>${tglID(r.tgl)}</td><td><code>${esc(k.nip || '-')}</code></td><td class="fw-bold">${esc(k.nama || '-')}</td><td>${esc(k.dept || '-')}</td>
+    <td>${esc(SHIFT_LABEL[r.sh] || '-')}</td>
+    <td><span class="badge-soft ${badge[r.klinik][0]}">${badge[r.klinik][1]}</span><div style="font-size:10.5px" class="text-muted">${esc(r.status)}</div></td>
+    <td class="small">${esc(r.ket || '-')}${r.kliBy ? `<div class="text-muted" style="font-size:10.5px">${esc(r.kliBy)} · ${tglID(r.kliAt)}</div>` : ''}</td>
+    <td class="text-end text-nowrap">${canE ? `<button class="btn btn-sm btn-outline-success" onclick="kliPutus('sah',[${r.id}])" title="Sahkan sakit"><i class="bi bi-check2"></i></button> <button class="btn btn-sm btn-outline-danger" onclick="kliPutus('tolak',[${r.id}])" title="Tolak (Alpa)"><i class="bi bi-x"></i></button>` : ''}</td></tr>`).join('')
+    : '<tr><td colspan="9" class="text-center text-muted py-4">Tidak ada data pada filter ini.</td></tr>';
+  if (list.length > tampil.length) document.getElementById('tblKlinik').insertAdjacentHTML('beforeend', `<tr><td colspan="9" class="small text-center text-muted">Menampilkan ${tampil.length} dari ${list.length}. Persempit filter untuk melihat sisanya.</td></tr>`);
+  const ca = document.getElementById('kliAll'); if (ca) ca.checked = tampil.length > 0 && tampil.every(x => KLI_SEL.has(x.r.id));
+}
+function kliPilih(id, on){ on ? KLI_SEL.add(id) : KLI_SEL.delete(id); renderKlinik(); }
+function kliPilihSemua(on){ klinikFiltered().slice(0, 400).forEach(x => on ? KLI_SEL.add(x.r.id) : KLI_SEL.delete(x.r.id)); renderKlinik(); }
+function kliPutus(aksi, ids){
+  if (!canAccess('klinik', 'e')) { toast('⛔ Anda tidak memiliki hak memverifikasi.'); return; }
+  ids = ids || [...KLI_SEL];
+  if (!ids.length) { alert('Pilih dulu data yang akan diverifikasi (centang di tabel).'); return; }
+  if (ids.length > 1 && !confirm(`${aksi === 'sah' ? 'Sahkan sakit' : 'Tolak (jadikan Alpa)'} untuk ${ids.length} data?`)) return;
+  const set = new Set(ids), list = DB.get('absensi', []); let n = 0;
+  list.forEach(r => {
+    if (!set.has(r.id) || !r.klinik) return;
+    r.klinik = aksi; r.kliBy = currentUser.nama; r.kliAt = todayStr();
+    if (aksi === 'sah') { r.status = 'Sakit'; r.ket = 'Sakit — disahkan Klinik'; }
+    else { r.status = 'Alpa'; r.ket = 'Tidak masuk — sakit tidak disahkan Klinik'; }
+    n++;
+  });
+  if (n) { DB.set('absensi', list); addLog('Verifikasi Klinik', `${aksi === 'sah' ? 'Sah' : 'Tolak'} ${n} data`); }
+  KLI_SEL.clear(); renderKlinik(); toast(`✅ ${n} data diverifikasi.`);
+}
+
 function initAbsensiPage(){
   fillDropdownMaster();
   const d1 = document.getElementById('absTglDari'), d2 = document.getElementById('absTglSampai');
@@ -3380,9 +3739,10 @@ function renderAbsensi(){
   `;
 
   const canE = canAccess('absensi','e'), canD = canAccess('absensi','d');
-  const badgeMap = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive' };
+  const badgeMap = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'pending' };
+  const totalBaris = list.length, tampil = list.slice(0, 500);
 
-  document.getElementById('tblAbsensi').innerHTML = list.length ? list.map(r => {
+  document.getElementById('tblAbsensi').innerHTML = tampil.length ? tampil.map(r => {
     const k = kars.find(x => String(x.id) === String(r.karId)) || {};
     return `<tr>
       <td>${tglID(r.tgl)}</td>
@@ -3391,17 +3751,18 @@ function renderAbsensi(){
       <td>${esc(r.dept || k.dept || '-')}</td>
       <td><b>${esc(r.jamIn || '-')}</b></td>
       <td><b>${esc(r.jamOut || '-')}</b></td>
-      <td>${esc(r.durasi || '-')}</td>
+      <td>${esc(r.durasi || hitungDurasi(r.jamIn, r.jamOut))}</td>
       <td>${r.telatMnt > 0 ? `<span class="text-danger fw-bold">${r.telatMnt} mnt</span>` : '-'}</td>
       <td>${r.cepatMnt > 0 ? `<span class="text-warning fw-bold">${r.cepatMnt} mnt</span>` : '-'}</td>
       <td><span class="badge-soft ${badgeMap[r.status] || 'info'}">${esc(r.status)}</span></td>
-      <td class="small">${esc(r.ket || '-')}</td>
+      <td class="small">${r.sh ? `<span class="badge text-bg-light border me-1">${SHIFT_LABEL[r.sh] || r.sh}</span>` : ''}${esc(r.ket || '-')}</td>
       <td class="text-end text-nowrap">
         ${canE ? `<button class="btn btn-sm btn-outline-primary" onclick="openAbsensiModal(${r.id})"><i class="bi bi-pencil"></i></button>` : ''}
         ${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="hapusAbsensi(${r.id})"><i class="bi bi-trash"></i></button>` : ''}
       </td>
     </tr>`;
   }).join('') : '<tr><td colspan="12" class="text-center text-muted py-4">Belum ada data kehadiran pada rentang tanggal ini</td></tr>';
+  if (totalBaris > tampil.length) document.getElementById('tblAbsensi').insertAdjacentHTML('beforeend', `<tr><td colspan="12" class="text-center small text-muted py-2">Menampilkan ${tampil.length} dari ${totalBaris} baris. Persempit rentang tanggal / gunakan pencarian untuk melihat sisanya.</td></tr>`);
 }
 
 function toggleJamAbsensiInput(){
@@ -3418,7 +3779,7 @@ function openAbsensiModal(id){
     document.getElementById('modalAbsTitle').textContent = 'Edit Data Kehadiran';
     document.getElementById('absKarId').value = r.karId;
     document.getElementById('absTgl').value = r.tgl;
-    const isManual = ['Sakit','Izin','Cuti','Alpa'].includes(r.status);
+    const isManual = ['Sakit','Izin','Cuti','Alpa','Dinas Luar'].includes(r.status);
     document.getElementById('absStInput').value = isManual ? r.status : 'AUTO';
     document.getElementById('absJamIn').value = r.jamIn || '08:00';
     document.getElementById('absJamOut').value = r.jamOut || '17:00';
@@ -4415,7 +4776,7 @@ function prosesImport(){
     if (lama && nip && lama.nip !== nip && !list.some(x => x.nip === nip)) lama.nip = nip;
     if (lama || !nip || !nama || list.some(x => x.nip === nip)){ skip++; return; }
     list.push({
-      id: uid(), nip, nik: nik || '-', nama, jk: String(r.JK || 'L').toUpperCase().startsWith('P') ? 'P' : 'L',
+      id: uid(), nip, idAbsen: String(r.ID_Absen ?? r['ID Absen'] ?? r['ID Mesin'] ?? '').trim(), nik: nik || '-', nama, jk: String(r.JK || 'L').toUpperCase().startsWith('P') ? 'P' : 'L',
       tempatLahir: r.Tempat_Lahir || '', tglLahir: formatExcelDate(r.Tanggal_Lahir), agama: r.Agama || '', statusNikah: r.Status_Nikah || '',
       pendidikan: r.Pendidikan || '', dept: r.Departemen || 'Produksi', bagian: r.Bagian || '', jabatan: r.Jabatan || 'Staff',
       statusKar: r.Status_Kerja || 'Kontrak (PKWT)', tglMasuk: formatExcelDate(r.Tanggal_Masuk) || todayStr(),
@@ -4664,7 +5025,7 @@ function hitungSkorPeriode(mode){
 
     let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0;
     abs.forEach(r => {
-      if (r.status === 'Hadir') hadirTepat++;
+      if (r.status === 'Hadir' || r.status === 'Dinas Luar' || r.status === 'Tidak Lengkap') hadirTepat++;
       else if (r.status === 'Terlambat' || r.status === 'Pulang Cepat' || r.status === 'Telat & Pulang Cepat'){
         if (r.status.includes('Terlambat') || r.status.includes('Telat')) telat++;
         if (r.status.includes('Pulang Cepat')) cepat++;
@@ -5203,7 +5564,7 @@ function generatePayrollPeriode(group){
 
     const m = masterMap[a.id] || getDefaultMasterUpah(a, group);
     const empAbs = absAll.filter(x => String(x.karId) === String(a.id));
-    const hadir = empAbs.filter(x => ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'].includes(x.status)).length;
+    const hadir = empAbs.filter(x => STATUS_HADIR.includes(x.status)).length;
     const telat = empAbs.filter(x => (x.status || '').includes('Terlambat') || (x.status || '').includes('Telat')).length;
     const alpa = empAbs.filter(x => x.status === 'Alpa').length;
 
