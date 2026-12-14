@@ -3602,7 +3602,7 @@ function hitungMetrikAbsensi(jamIn, jamOut, manualStatus){
   const cfg = DB.get('jamKerja', { masuk:'08:00', pulang:'17:00', toleransi:15 });
   const mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
   const stdIn = timeToMin(cfg.masuk) ?? 480, stdOut = timeToMin(cfg.pulang) ?? 1020;
-  const tol = +(cfg.toleransi ?? 15);
+  const tol = 0; // tanpa toleransi: telat 1 menit pun tercatat
 
   if (mIn === null && mOut === null) return { durasi:'-', telatMnt:0, cepatMnt:0, status:'Alpa' };
 
@@ -3655,7 +3655,7 @@ function hitungDurasi(jamIn, jamOut){
 function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut){
   const cfg = getShiftCfg();
   const sh = (satpam && cfg.satpam[shiftKey]) ? cfg.satpam[shiftKey] : (cfg[shiftKey] || cfg.nonshift);   // Satpam: jadwal khusus hanya utk shift
-  const tol = +((DB.get('jamKerja', { toleransi:15 }) || {}).toleransi ?? 15);
+  const tol = 0; // tanpa toleransi masuk maupun pulang
   const sIn = timeToMin(sh.masuk); let sOut = timeToMin(sh.pulang);
   if (sOut <= sIn) sOut += 1440;
   let mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
@@ -5248,7 +5248,12 @@ function hitungSkorPeriode(mode, bulan){
     const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
     let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0;
     abs.forEach(r => {
-      const st = String(r.status || '');
+      let st = String(r.status || '');
+      // Nilai ulang dari jam scan agar data lama ikut aturan tanpa toleransi
+      if (['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'].includes(st) && (r.jamIn || r.jamOut)){
+        st = (r.sh ? hitungAbsensiShift(r.sh, adalahSatpam(a), r.jamIn, r.jamOut)
+                   : hitungMetrikAbsensi(r.jamIn, r.jamOut, 'AUTO')).status;
+      }
       if (st === 'Cuti'){ cuti++; return; }
       const p = st.startsWith('Sakit') ? POIN.Sakit : POIN[st];
       if (p === undefined) return;
