@@ -155,7 +155,7 @@ const SYNC = (function(){
         localStorage.setItem(r.key, baru); catat(k, r.value);
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
           .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
       cloudSiap = true; localStorage.setItem(PERNAH, '1'); sukses();
@@ -953,34 +953,35 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="panel-head">
           <h6><i class="bi bi-award-fill text-warning me-1"></i> Dasbor Evaluasi &amp; Skor Kinerja Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
-            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Papan Karyawan Terbaik</button>
-            <button class="btn btn-sm btn-outline-primary" onclick="exportKinerjaXLS()"><i class="bi bi-file-excel me-1"></i> Export Kinerja</button>
+            <button class="btn btn-sm btn-outline-dark" id="btnKinSetKet" style="display:none" onclick="openKetKinerja()"><i class="bi bi-chat-square-text me-1"></i> Setting Keterangan</button>
+            <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Papan Karyawan Terbaik</button>
+            <button class="btn btn-sm btn-outline-primary" id="btnKinExport" onclick="exportKinerjaXLS()"><i class="bi bi-file-excel me-1"></i> Export Kinerja</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKinerjaModal()"><i class="bi bi-plus-lg me-1"></i> Input Penilaian KPI</button>
           </div>
         </div>
         <div class="panel-body">
           <div class="row g-2 mb-3">
-            <div class="col-md-3"><input type="text" class="form-control" id="kinCari" placeholder="🔍 Cari NIP / Nama..." oninput="renderKinerja()"></div>
+            <div class="col-md-3" id="kinColCari"><input type="text" class="form-control" id="kinCari" placeholder="🔍 Cari NIP / Nama..." oninput="renderKinerja()"></div>
             <div class="col-6 col-md-3"><input type="month" class="form-control" id="kinBulan" onchange="renderKinerja()" aria-label="Bulan penilaian"></div>
             <div class="col-6 col-md-3"><select class="form-select" id="kinPeriodeMode" onchange="renderKinerja()">
               <option value="bulan">Periode: Bulanan</option>
               <option value="tahun">Periode: Tahunan</option>
               <option value="hari">Periode: Hari Ini</option>
             </select></div>
-            <div class="col-6 col-md-3"><select class="form-select" id="kinDept" onchange="renderKinerja()"><option value="">Semua Departemen</option></select></div>
+            <div class="col-6 col-md-3" id="kinColDept"><select class="form-select" id="kinDept" onchange="renderKinerja()"><option value="">Semua Departemen</option></select></div>
             <div class="col-md-3"><select class="form-select" id="kinBasis" onchange="renderKinerja()" aria-label="Dasar penilaian">
               <option value="absensi">Dasar: Absensi saja</option>
               <option value="gabungan">Dasar: 60% Absensi + 40% KPI</option>
             </select></div>
-            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Tidak Lengkap 75, Izin 70, <b>Alpa 0</b>. <b>Terlambat / Pulang Cepat bertingkat</b>: 100 dikurangi pengurang menurut lama selisih dari jadwal masing-masing (shift, satpam, NS Geser), minimal 50; datang lebih cepat / pulang lebih lama tidak dihitung. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
+            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Izin 70, <b>Scan Tidak Lengkap = pengurang terbesar</b> (default 40, diatur di Setting Shift), <b>Alpa 0</b>. <b>Terlambat / Pulang Cepat bertingkat</b>: 100 dikurangi pengurang menurut lama selisih dari jadwal masing-masing (shift, satpam, NS Geser), minimal 50; datang lebih cepat / pulang lebih lama tidak dihitung. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
           </div>
           <div class="row g-3 mb-3">
-            <div class="col-lg-8">
+            <div class="col-lg-8" id="kinColTabel">
               <div class="table-responsive">
                 <table class="table">
                   <thead>
                     <tr>
-                      <th>Rank</th>
+                      <th id="thKinRank">Rank</th>
                       <th>Karyawan</th>
                       <th>Dept / Bagian</th>
                       <th class="text-center">Kehadiran</th>
@@ -988,6 +989,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                       <th class="text-center">Nilai KPI</th>
                       <th class="text-center">Skor Akhir</th>
                       <th>Predikat</th>
+                      <th>Keterangan</th>
                       <th class="text-end">Aksi</th>
                     </tr>
                   </thead>
@@ -995,13 +997,14 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                 </table>
               </div>
             </div>
-            <div class="col-lg-4">
+            <div class="col-lg-4" id="kinColChart">
               <div class="border rounded-4 p-3 bg-white h-100">
                 <h6 class="fw-bold mb-2"><i class="bi bi-bar-chart-steps me-1 text-primary"></i> Top 7 Skor Kinerja</h6>
                 <div style="height:260px"><canvas id="chartKinerjaTop"></canvas></div>
               </div>
             </div>
           </div>
+          <div id="kinJadwalSaya"></div>
         </div>
       </div>
     </div>
@@ -1104,6 +1107,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
               <option value="Cuti">Cuti</option>
               <option value="Alpa">Alpa / Mangkir</option>
               <option value="Dinas Luar">Dinas Luar</option>
+              <option value="Libur">Libur / Tidak Terjadwal</option>
               <option value="Tidak Lengkap">Scan Tidak Lengkap</option>
             </select></div>
           </div>
@@ -1654,6 +1658,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <option value="Cuti">Cuti</option>
             <option value="Alpa">Alpa / Mangkir</option>
             <option value="Dinas Luar">Dinas Luar</option>
+            <option value="Libur">Libur</option>
           </select></div>
         </div>
         <div class="row g-2 mb-3" id="boxJamAbsensi">
@@ -1715,6 +1720,36 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 </div>
 <datalist id="dlKarAbs"></datalist>
 
+<!-- ==================== MODAL SETTING KETERANGAN KINERJA ==================== -->
+<div class="modal fade" id="modalKetKinerja" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-chat-square-text me-1"></i> Setting Keterangan Kinerja</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="fw-bold mb-1">Ambang Keterangan Otomatis</div>
+        <div class="row g-2 align-items-center mb-2">
+          <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text">PERTAHANKAN ≥</span><input type="number" class="form-control" id="ketMinPertahankan" min="1" max="100"></div></div>
+          <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text">TINGKATKAN ≥</span><input type="number" class="form-control" id="ketMinTingkatkan" min="1" max="100"></div></div>
+          <div class="col-12 col-md-4 small text-muted">Di bawah itu: <b>PERBAIKI</b></div>
+        </div>
+        <button class="btn btn-sm btn-primary-c mb-3" onclick="simpanKetSetting()">Simpan Ambang</button>
+        <hr>
+        <div class="fw-bold mb-1">Note Khusus per Karyawan</div>
+        <div class="small text-muted mb-2">Bila ada note untuk periodenya, note tampil sebagai keterangan menggantikan PERTAHANKAN / TINGKATKAN / PERBAIKI pada dasbor karyawan tersebut.</div>
+        <div class="row g-2 mb-2">
+          <div class="col-md-6"><select class="form-select form-select-sm" id="ketKarId"></select></div>
+          <div class="col-6 col-md-3"><input type="month" class="form-control form-control-sm" id="ketPeriode"></div>
+          <div class="col-6 col-md-3 d-flex align-items-center"><div class="form-check small"><input class="form-check-input" type="checkbox" id="ketSemua"><label class="form-check-label" for="ketSemua">Semua periode</label></div></div>
+          <div class="col-12"><textarea class="form-control form-control-sm" id="ketTeks" rows="2" maxlength="300" placeholder="cth: Pertahankan, pernah menjadi karyawan teladan bulan lalu"></textarea></div>
+          <div class="col-12"><button class="btn btn-sm btn-success" onclick="simpanNoteKinerja()"><i class="bi bi-save me-1"></i> Simpan Note</button></div>
+        </div>
+        <div class="table-responsive" style="max-height:220px"><table class="table table-sm"><thead><tr><th>Karyawan</th><th>Periode</th><th>Note</th><th></th></tr></thead><tbody id="tblKetNotes"></tbody></table></div>
+      </div>
+      <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button></div>
+    </div>
+  </div>
+</div>
+
 <!-- ==================== MODAL SETTING SHIFT ==================== -->
 <div class="modal fade" id="modalSettingShift" tabindex="-1">
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
@@ -1738,6 +1773,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="small text-muted mb-2">Poin harian = 100 − pengurang(terlambat) − pengurang(pulang cepat), minimal 50. Datang lebih cepat dan pulang lebih lama tidak dihitung.</div>
         <div class="row g-2 small fw-bold text-muted mb-1"><div class="col-6">Selisih (menit)</div><div class="col-6">Pengurang poin</div></div>
         <div id="tingkatRows"></div>
+        <div class="row g-2 align-items-center mt-2"><div class="col-8 small fw-semibold">Absensi Tidak Lengkap (poin harian)</div><div class="col-4"><input type="number" class="form-control form-control-sm" id="tg_tdkLengkap" min="0" max="49"></div></div>
+        <div class="small text-muted mb-1">Salah satu scan (masuk / pulang) kosong. Harus di bawah 50 supaya pengurangannya paling besar dibanding terlambat / pulang cepat (Alpa tetap 0).</div>
         <button type="button" class="btn btn-sm btn-link p-0" onclick="resetTingkat()">Kembalikan ke default</button>
       </div>
       <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanSettingShift()">Simpan</button></div>
@@ -3618,6 +3655,7 @@ function hitungMetrikAbsensi(jamIn, jamOut, manualStatus, kar, tgl, shiftKey){
   }
   if (timeToMin(jamIn) === null && timeToMin(jamOut) === null) return { durasi:'-', telatMnt:0, cepatMnt:0, status:'Alpa', sh:'', diduga:false };
   const ev = nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey);
+  if (timeToMin(jamIn) === null || timeToMin(jamOut) === null) { ev.status = 'Tidak Lengkap'; ev.poin = getPoinTidakLengkap(); }
   return Object.assign({ durasi: hitungDurasi(jamIn, jamOut) }, ev);
 }
 
@@ -3633,6 +3671,8 @@ const DEF_NSGESER = { masuk:'07:00', pulang:'15:15', bulan:[] };
 // Poin bertingkat: pengurang poin menurut lama selisih (menit). maks:null = tanpa batas atas.
 const DEF_TINGKAT = [ {maks:5,pot:3}, {maks:15,pot:8}, {maks:30,pot:12}, {maks:60,pot:18}, {maks:120,pot:22}, {maks:null,pot:25} ];
 const STATUS_SCAN = ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'];
+// Scan tidak lengkap (masuk / pulang kosong): poin harian di bawah 50 agar pengurangnya paling besar dibanding terlambat/pulang cepat
+const getPoinTidakLengkap = () => { const v = DB.get('poinTidakLengkap', null); return (v !== null && v !== '' && +v >= 0 && +v < 50) ? +v : 40; };
 const SHIFT_LABEL = { pagi:'Pagi', siang:'Siang', malam:'Malam', nonshift:'Non-Shift' };
 // Arti kode keterangan pada laporan mesin
 const KODE_ABSEN = {
@@ -3641,7 +3681,7 @@ const KODE_ABSEN = {
   'sd':{k:'sakit',arti:'Sakit — menunggu keterangan Klinik'},
   'cuti tahunan':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ct':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ci':{k:'cuti',ket:'Cuti Istimewa',arti:'Cuti Istimewa'},
   'dinas luar':{k:'dl',arti:'Dinas Luar (dihitung hadir)'},
-  'istirahat':{k:'libur',arti:'Hari istirahat (tidak disimpan)'}, 'tidak terjadwal':{k:'libur',arti:'Tidak terjadwal (tidak disimpan)'}
+  'istirahat':{k:'libur',ket:'Hari istirahat',arti:'Libur — hari istirahat (disimpan sebagai Libur, tidak dinilai)'}, 'tidak terjadwal':{k:'libur',ket:'Tidak terjadwal',arti:'Libur — tidak terjadwal (disimpan sebagai Libur, tidak dinilai)'}
 };
 const normKode = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
 const adalahSatpam = k => !!k && /satpam|security|sekuriti|keamanan/i.test([k.jabatan, k.bagian, k.dept].join(' '));
@@ -3695,10 +3735,11 @@ function nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey){
 // Nilai efektif sebuah baris absensi (status, menit, poin) dari jam scan + jadwal yang berlaku
 function absEfektif(r, kar){
   const st = String(r.status || '');
-  if (!STATUS_SCAN.includes(st) || !(r.jamIn || r.jamOut)) return Object.assign({}, r, { poinMenit:null });
+  if (!(STATUS_SCAN.includes(st) || st === 'Tidak Lengkap') || !(r.jamIn || r.jamOut)) return Object.assign({}, r, { poinMenit:null });
   const ev = nilaiJadwal(r.jamIn, r.jamOut, kar, r.tgl, r.sh);
-  return Object.assign({}, r, { status:ev.status, telatMnt:ev.telatMnt, cepatMnt:ev.cepatMnt, sh:ev.sh,
-    diduga: r.sh ? !!r.shAuto : ev.diduga, jadwal:ev.jadwal, geser:ev.geser, poinMenit:ev.poin });
+  const lengkap = timeToMin(r.jamIn) !== null && timeToMin(r.jamOut) !== null;
+  return Object.assign({}, r, { status: lengkap ? ev.status : 'Tidak Lengkap', telatMnt:ev.telatMnt, cepatMnt:ev.cepatMnt, sh:ev.sh,
+    diduga: r.sh ? !!r.shAuto : ev.diduga, jadwal:ev.jadwal, geser:ev.geser, poinMenit: lengkap ? ev.poin : getPoinTidakLengkap() });
 }
 const normJadwal = v => {
   const s = String(v || '').trim().toLowerCase(); if (!s) return '';
@@ -3864,7 +3905,6 @@ function prosesMesin(){
     const k = cocok(r.id); if (!k) { st.tdkCocok++; return; }
     const info = KODE_ABSEN[normKode(r.kode)];
     if (!info) { st.asing++; kodeAsing.add(r.kode); return; }
-    if (info.k === 'libur') { st.libur++; return; }
     const rec = { karId: k.id, tgl: r.tgl, jamIn: r.jin, jamOut: r.jout, telatMnt: 0, cepatMnt: 0, src: 'm' };
     if (info.k === 'kerja') {
       rec.sh = info.shift;
@@ -3875,6 +3915,9 @@ function prosesMesin(){
         if (!r.jin || !r.jout) { rec.status = 'Tidak Lengkap'; rec.ket = 'Scan ' + (r.jin ? 'pulang' : 'masuk') + ' kosong — perlu dikoreksi'; st.lengkap++; }
         else if (adalahSatpam(k) && SHIFT_SATPAM.includes(info.shift)) rec.ket = 'Jadwal satpam ' + m.jadwal;
       }
+    } else if (info.k === 'libur') {
+      rec.status = 'Libur'; st.libur++;
+      rec.ket = info.ket + ((r.jin || r.jout) ? ` — ada scan ${r.jin || '-'}–${r.jout || '-'} (tidak dinilai)` : '');
     } else if (info.k === 'cuti') { rec.status = 'Cuti'; rec.ket = info.ket; }
     else if (info.k === 'dl') { rec.status = 'Dinas Luar'; rec.ket = 'Dinas Luar'; }
     else if (info.k === 'sakit') { rec.status = 'Sakit'; rec.klinik = 'menunggu'; rec.ket = 'Menunggu keterangan dari Klinik'; st.sakit++; }
@@ -3890,7 +3933,7 @@ function prosesMesin(){
   addLog('Import Absensi Mesin', `${st.baru} baru, ${st.update} diperbarui, ${st.tdkCocok} baris ID tidak cocok`);
   bootstrap.Modal.getInstance(document.getElementById('modalAbsMesin')).hide();
   renderAbsensi();
-  alert(`Import absensi selesai.\n\nBaris baru: ${st.baru}\nDiperbarui: ${st.update}\nSakit menunggu Klinik: ${st.sakit}\nTidak ada scan (Alpa/tanpa keterangan): ${st.alpa}\nScan tidak lengkap: ${st.lengkap}\nHari istirahat/tidak terjadwal (tidak disimpan): ${st.libur}\nDilindungi (manual / keputusan Klinik): ${st.lindung}\nDilewati — ID belum cocok: ${st.tdkCocok} baris\nDilewati — kode tidak dikenal: ${st.asing}${kodeAsing.size ? ' (' + [...kodeAsing].join(', ') + ')' : ''}`);
+  alert(`Import absensi selesai.\n\nBaris baru: ${st.baru}\nDiperbarui: ${st.update}\nSakit menunggu Klinik: ${st.sakit}\nTidak ada scan (Alpa/tanpa keterangan): ${st.alpa}\nScan tidak lengkap: ${st.lengkap}\nHari libur / tidak terjadwal (disimpan sebagai Libur): ${st.libur}\nDilindungi (manual / keputusan Klinik): ${st.lindung}\nDilewati — ID belum cocok: ${st.tdkCocok} baris\nDilewati — kode tidak dikenal: ${st.asing}${kodeAsing.size ? ' (' + [...kodeAsing].join(', ') + ')' : ''}`);
 }
 
 // ---- Setting shift ----
@@ -3917,7 +3960,7 @@ function renderTingkatRows(tg){
       <div class="col-6"><div class="input-group input-group-sm"><span class="input-group-text">−</span><input type="number" min="0" max="50" class="form-control" id="tg_pot_${i}" value="${t.pot}"><span class="input-group-text">poin</span></div></div></div>`;
   }).join('');
 }
-function resetTingkat(){ renderTingkatRows(DEF_TINGKAT); }
+function resetTingkat(){ renderTingkatRows(DEF_TINGKAT); document.getElementById('tg_tdkLengkap').value = 40; }
 function openSettingShiftModal(){
   const c = getShiftCfg();
   document.getElementById('shiftRows').innerHTML = Object.keys(SHIFT_LABEL).map(k => `<div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">${SHIFT_LABEL[k]}</div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_in" value="${c[k].masuk}"></div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_out" value="${c[k].pulang}"></div></div>`).join('');
@@ -3925,6 +3968,7 @@ function openSettingShiftModal(){
   document.getElementById('nsg_in').value = c.nsGeser.masuk; document.getElementById('nsg_out').value = c.nsGeser.pulang;
   NSG_BULAN = [...c.nsGeser.bulan]; renderNsgBulan();
   renderTingkatRows(getTingkat());
+  document.getElementById('tg_tdkLengkap').value = getPoinTidakLengkap();
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSettingShift')).show();
 }
 function simpanSettingShift(){
@@ -3941,8 +3985,11 @@ function simpanSettingShift(){
     if (!(pot >= 0 && pot <= 50) || (maks !== null && !(maks > 0)) || (i > 0 && maks !== null && maks <= tg[i - 1].maks)) { alert('Poin bertingkat tidak valid: batas menit harus makin besar, pengurang 0–50 poin.'); return; }
     tg.push({ maks, pot });
   }
+  const tdk = +document.getElementById('tg_tdkLengkap').value;
+  if (!(tdk >= 0 && tdk < 50)) { alert('Poin Absensi Tidak Lengkap harus 0–49 (di bawah poin terlambat/pulang cepat terparah, yaitu 50).'); return; }
   DB.set('jamShift', cfg);
   DB.set('poinTingkat', tg);
+  DB.set('poinTidakLengkap', tdk);
   bootstrap.Modal.getInstance(document.getElementById('modalSettingShift')).hide();
   addLog('Setting Shift', `NS Geser ${cfg.nsGeser.bulan.length} bulan, ${tg.length} tingkat poin`);
   renderAbsensi();
@@ -4032,15 +4079,15 @@ function renderAbsensi(){
   const cntCutiIzin = list.filter(x => ['Cuti','Izin','Sakit'].includes(x.status)).length;
   const cntAlpa = list.filter(x => x.status === 'Alpa').length;
 
-  document.getElementById('absSummaryCards').innerHTML = `
-    <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">TEPAT WAKTU</small><div class="fs-5 fw-bold text-success">${cntHadir}</div></div></div>
-    <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">TERLAMBAT</small><div class="fs-5 fw-bold text-warning">${cntTelat}</div></div></div>
-    <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">CUTI / IZIN / SAKIT</small><div class="fs-5 fw-bold text-primary">${cntCutiIzin}</div></div></div>
-    <div class="col-6 col-md-3"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">ALPA / MANGKIR</small><div class="fs-5 fw-bold text-danger">${cntAlpa}</div></div></div>
-  `;
+  const cntLibur = list.filter(x => x.status === 'Libur').length;
+  const cntTL = list.filter(x => x.status === 'Tidak Lengkap').length;
+  const kartu = (l, v, c) => `<div class="col-6 col-md"><div class="p-2 px-3 rounded-3 bg-white border"><small class="text-muted fw-bold">${l}</small><div class="fs-5 fw-bold ${c}">${v}</div></div></div>`;
+  document.getElementById('absSummaryCards').innerHTML =
+    kartu('TEPAT WAKTU', cntHadir, 'text-success') + kartu('TERLAMBAT', cntTelat, 'text-warning') + kartu('SCAN TDK LENGKAP', cntTL, 'text-danger') +
+    kartu('CUTI / IZIN / SAKIT', cntCutiIzin, 'text-primary') + kartu('LIBUR', cntLibur, 'text-secondary') + kartu('ALPA / MANGKIR', cntAlpa, 'text-danger');
 
   const canE = canAccess('absensi','e'), canD = canAccess('absensi','d');
-  const badgeMap = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'pending' };
+  const badgeMap = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'inactive', 'Libur':'info' };
   const totalBaris = list.length, tampil = list.slice(0, 500);
 
   document.getElementById('tblAbsensi').innerHTML = tampil.length ? tampil.map(r => {
@@ -4080,7 +4127,7 @@ function openAbsensiModal(id){
     document.getElementById('modalAbsTitle').textContent = 'Edit Data Kehadiran';
     document.getElementById('absKarId').value = r.karId;
     document.getElementById('absTgl').value = r.tgl;
-    const isManual = ['Sakit','Izin','Cuti','Alpa','Dinas Luar'].includes(r.status);
+    const isManual = ['Sakit','Izin','Cuti','Alpa','Dinas Luar','Libur'].includes(r.status);
     document.getElementById('absStInput').value = isManual ? r.status : 'AUTO';
     document.getElementById('absJamIn').value = r.jamIn || '08:00';
     document.getElementById('absJamOut').value = r.jamOut || '16:15';
@@ -4187,7 +4234,7 @@ function prosesImportAbsensi(){
     const jamIn = formatExcelTime(r.Jam_Masuk || r.Masuk || r['Scan Masuk'] || r.In);
     const jamOut = formatExcelTime(r.Jam_Pulang || r.Pulang || r['Scan Pulang'] || r.Out);
     const ket = String(r.Keterangan || r.ket || '').trim();
-    const manualSt = ['Sakit','Izin','Cuti','Alpa'].includes(r.Status) ? r.Status : 'AUTO';
+    const manualSt = ['Sakit','Izin','Cuti','Alpa','Libur'].includes(r.Status) ? r.Status : 'AUTO';
 
     const k = kars.find(x => x.nip === nip);
     if (!k || !tgl){ skip++; return; }
@@ -5247,7 +5294,7 @@ function simpanGantiPass(){
 
 function backupJSON(){
   const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
   a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
@@ -5351,12 +5398,12 @@ function hitungSkorPeriode(mode, bulan){
   };
 
   // Poin per hari absensi. Cuti (hak karyawan) tidak ikut dirata-rata.
-  const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':75,
+  const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':getPoinTidakLengkap(),
     'Telat & Pulang Cepat':50, 'Sakit':80, 'Izin':70, 'Alpa':0 };
   const basis = document.getElementById('kinBasis')?.value || 'absensi';
   const perId = new Map();
   absAll.forEach(r => {
-    if (!matchPeriode(r.tgl)) return;
+    if (r.status === 'Libur' || !matchPeriode(r.tgl)) return;   // hari libur tidak dinilai & tidak masuk hitungan hari tercatat
     const id = String(r.karId);
     if (!perId.has(id)) perId.set(id, []);
     perId.get(id).push(r);
@@ -5367,7 +5414,7 @@ function hitungSkorPeriode(mode, bulan){
 
   return perKar.map(({ a, abs }) => {
     const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
-    let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0;
+    let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0, tdkLengkap = 0;
     abs.forEach(r => {
       // Nilai ulang dari jam scan + jadwal (shift / satpam / NS Geser); poin terlambat/pulang cepat bertingkat
       const e = absEfektif(r, a);
@@ -5381,6 +5428,7 @@ function hitungSkorPeriode(mode, bulan){
       if (st.includes('Pulang Cepat')) cepat++;
       if (st.startsWith('Sakit') || st === 'Izin') sakitIzin++;
       if (st === 'Alpa') alpa++;
+      if (st === 'Tidak Lengkap') tdkLengkap++;
     });
 
     const totalHari = abs.length;
@@ -5400,7 +5448,7 @@ function hitungSkorPeriode(mode, bulan){
     const skorAkhir = !adaData ? 0 : basis === 'absensi' ? skorDisiplin
       : Math.round(((skorDisiplin * 0.6) + (nilaiKpi * 0.4)) * 10) / 10;
 
-    return { kar: a, basis, adaData, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti,
+    return { kar: a, basis, adaData, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti, tdkLengkap,
       skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
       catatanTerakhir, jumlahPenilaian: kpis.length };
   }).sort((x, y) => (y.adaData - x.adaData) || (y.skorAkhir - x.skorAkhir) || (y.hadirTepat - x.hadirTepat)
@@ -5415,7 +5463,62 @@ function getPredikatKinerja(skor){
   return { label:'Perlu Pembinaan (D)', cls:'inactive' };
 }
 
+// ---- Keterangan kinerja: PERTAHANKAN / TINGKATKAN / PERBAIKI atau Note khusus (diatur admin) ----
+const BADGE_ABS = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'inactive', 'Libur':'info' };
+const kinerjaHanyaSaya = () => !!currentUser && (currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role));
+function getKetSetting(){
+  const c = DB.get('kinKetSetting', {}) || {};
+  return { pertahankan: +c.pertahankan || 85, tingkatkan: +c.tingkatkan || 70 };
+}
+function noteKinerja(karId, mode, bulan){
+  const notes = (DB.get('kinNotes', []) || []).filter(n => String(n.karId) === String(karId));
+  if (!notes.length) return '';
+  const bln = mode === 'hari' ? todayStr().slice(0, 7) : (bulan || todayStr().slice(0, 7));
+  let n = mode === 'tahun'
+    ? notes.filter(x => x.periode && x.periode.startsWith(bln.slice(0, 4))).sort((a, b) => b.periode.localeCompare(a.periode))[0]
+    : notes.find(x => x.periode === bln);
+  if (!n) n = notes.find(x => !x.periode);
+  return n ? n.teks : '';
+}
+function getKeteranganKinerja(item, mode, bulan){
+  const note = noteKinerja(item.kar.id, mode, bulan), c = getKetSetting();
+  if (!item.adaData) return { label:'BELUM ADA DATA', cls:'pending', note };
+  const b = item.skorAkhir >= c.pertahankan ? { label:'PERTAHANKAN', cls:'active' }
+          : item.skorAkhir >= c.tingkatkan ? { label:'TINGKATKAN', cls:'pending' } : { label:'PERBAIKI', cls:'inactive' };
+  return Object.assign(b, { note });
+}
+const ketHtml = k => k.note
+  ? `<div class="fw-bold small">📌 ${esc(k.note)}</div><div class="text-muted" style="font-size:10.5px">Sistem: ${k.label}</div>`
+  : `<span class="badge-soft ${k.cls}">${k.label}</span>`;
+
+function htmlJadwalSaya(ks, bulan){
+  const [y, m] = bulan.split('-').map(Number), n = new Date(y, m, 0).getDate(), today = todayStr();
+  const map = new Map(DB.get('absensi', []).filter(r => String(r.karId) === String(ks.id) && String(r.tgl).startsWith(bulan)).map(r => [r.tgl, absEfektif(r, ks)]));
+  let libur = 0, rows = '';
+  for (let d = 1; d <= n; d++) {
+    const tgl = `${bulan}-${String(d).padStart(2, '0')}`, r = map.get(tgl);
+    const hari = new Date(y, m - 1, d).toLocaleDateString('id-ID', { weekday:'short' });
+    if (r && r.status === 'Libur') libur++;
+    rows += `<tr class="${r && r.status === 'Libur' ? 'table-light' : ''}">
+      <td class="text-nowrap">${hari}, ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}</td>
+      <td>${r ? `<span class="badge-soft ${BADGE_ABS[r.status] || 'info'}">${esc(r.status)}</span>` : (tgl > today ? '' : '<span class="text-muted small">Tidak ada data</span>')}</td>
+      <td>${r ? esc(r.jamIn || '-') : ''}</td><td>${r ? esc(r.jamOut || '-') : ''}</td>
+      <td>${r && r.telatMnt > 0 ? `<span class="text-danger fw-bold">${r.telatMnt} mnt</span>` : '-'}</td>
+      <td>${r && r.cepatMnt > 0 ? `<span class="text-warning fw-bold">${r.cepatMnt} mnt</span>` : '-'}</td>
+      <td class="text-center">${r && r.poinMenit != null ? r.poinMenit : ''}</td>
+      <td class="small">${r ? ((r.sh ? `<span class="badge text-bg-light border me-1">${r.geser ? 'NS Geser' : (SHIFT_LABEL[r.sh] || r.sh)}</span>` : '') + esc(r.ket || '')) : ''}${r && r.jadwal ? `<div class="text-muted" style="font-size:10.5px">Jadwal ${esc(r.jadwal)}</div>` : ''}</td></tr>`;
+  }
+  return `<div class="border rounded-4 p-3 bg-white mt-3"><h6 class="fw-bold mb-2"><i class="bi bi-calendar3 me-1 text-primary"></i> Jadwal &amp; Kehadiran Saya — ${BULAN[m - 1]} ${y} <small class="text-muted fw-normal">(${libur} hari libur)</small></h6>
+    <div class="table-responsive" style="max-height:480px"><table class="table table-sm mb-0"><thead><tr><th>Tanggal</th><th>Status</th><th>Masuk</th><th>Pulang</th><th>Terlambat</th><th>Pulang Cepat</th><th class="text-center">Poin</th><th>Jadwal / Keterangan</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+}
+
 function renderKinerja(){
+  const self = kinerjaHanyaSaya(), ks = self ? karyawanSaya() : null;
+  const tampil = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
+  ['btnKinBest','btnKinExport','kinColCari','kinColDept','kinColChart','thKinRank'].forEach(id => tampil(id, !self));
+  tampil('btnKinSetKet', !self && canAccess('kinerja', 'e'));
+  const colT = document.getElementById('kinColTabel'); if (colT) colT.className = self ? 'col-12' : 'col-lg-8';
+
   const depts = DB.get('depts', []);
   const kd = document.getElementById('kinDept');
   if (kd){
@@ -5438,57 +5541,78 @@ function renderKinerja(){
   const bulan = elBulan?.value || todayStr().slice(0, 7);
   const [thn, bln] = bulan.split('-').map(Number);
 
-  const bestToday = hitungSkorPeriode('hari').find(x => x.adaData);
-  const bestMonth = hitungSkorPeriode('bulan', bulan).find(x => x.adaData);
-  const bestYear = hitungSkorPeriode('tahun', bulan).find(x => x.adaData);
-
-  const cardWinner = (title, sub, item, cls) => {
-    if (!item) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-trophy"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
-    const a = item.kar;
-    return `<div class="col-md-4"><div class="stat-card ${cls}" style="cursor:pointer" onclick="openBestKaryawanPopup(true)">
-      <div class="ico"><i class="bi bi-trophy-fill text-warning"></i></div>
-      <div>
-        <div class="lbl">${title}</div>
-        <div class="val" style="font-size:16px">${esc(a.nama)}</div>
-        <div class="sub">${esc(a.dept || '-')}${a.bagian ? ' · ' + esc(a.bagian) : ''} • Skor: <b>${item.skorAkhir}</b></div>
-      </div>
-    </div></div>`;
-  };
-
-  document.getElementById('kinerjaHighlights').innerHTML =
-    cardWinner('Terbaik Hari Ini', tglPanjang(todayStr()), bestToday, '') +
-    cardWinner('Terbaik Bulanan', `${BULAN[bln - 1]} ${thn}`, bestMonth, 'c2') +
-    cardWinner('Terbaik Tahunan', `Tahun ${thn}`, bestYear, 'c3');
+  const hi = document.getElementById('kinerjaHighlights');
+  if (self) {
+    // Karyawan hanya melihat dirinya sendiri
+    const mine = it => ks ? it.find(x => String(x.kar.id) === String(ks.id)) : null;
+    const cardSaya = (title, sub, item, cls, m, b) => {
+      if (!item || !item.adaData) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-person-check"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
+      const k = getKeteranganKinerja(item, m, b);
+      return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-person-check-fill"></i></div><div><div class="lbl">${title}</div><div class="val" style="font-size:20px">${item.skorAkhir}</div><div class="sub">${sub} • <b>${k.note ? esc(k.note) : k.label}</b></div></div></div></div>`;
+    };
+    hi.innerHTML = ks
+      ? cardSaya('Skor Saya Hari Ini', tglPanjang(todayStr()), mine(hitungSkorPeriode('hari')), '', 'hari', bulan) +
+        cardSaya('Skor Saya Bulan Ini', `${BULAN[bln - 1]} ${thn}`, mine(hitungSkorPeriode('bulan', bulan)), 'c2', 'bulan', bulan) +
+        cardSaya('Skor Saya Tahun Ini', `Tahun ${thn}`, mine(hitungSkorPeriode('tahun', bulan)), 'c3', 'tahun', bulan)
+      : '<div class="col-12"><div class="alert alert-warning mb-0">Akun Anda belum terhubung ke data karyawan, sehingga skor kinerja belum bisa ditampilkan. Hubungi HRD.</div></div>';
+  } else {
+    const bestToday = hitungSkorPeriode('hari').find(x => x.adaData);
+    const bestMonth = hitungSkorPeriode('bulan', bulan).find(x => x.adaData);
+    const bestYear = hitungSkorPeriode('tahun', bulan).find(x => x.adaData);
+    const cardWinner = (title, sub, item, cls) => {
+      if (!item) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-trophy"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
+      const a = item.kar;
+      return `<div class="col-md-4"><div class="stat-card ${cls}" style="cursor:pointer" onclick="openBestKaryawanPopup(true)">
+        <div class="ico"><i class="bi bi-trophy-fill text-warning"></i></div>
+        <div>
+          <div class="lbl">${title}</div>
+          <div class="val" style="font-size:16px">${esc(a.nama)}</div>
+          <div class="sub">${esc(a.dept || '-')}${a.bagian ? ' · ' + esc(a.bagian) : ''} • Skor: <b>${item.skorAkhir}</b></div>
+        </div>
+      </div></div>`;
+    };
+    hi.innerHTML =
+      cardWinner('Terbaik Hari Ini', tglPanjang(todayStr()), bestToday, '') +
+      cardWinner('Terbaik Bulanan', `${BULAN[bln - 1]} ${thn}`, bestMonth, 'c2') +
+      cardWinner('Terbaik Tahunan', `Tahun ${thn}`, bestYear, 'c3');
+  }
 
   const allScored = hitungSkorPeriode(mode, bulan);
-  const filtered = allScored.filter(item => {
-    const a = item.kar;
-    const hay = `${a.nip} ${a.nama} ${a.dept} ${a.bagian || ''}`.toLowerCase();
-    return (!q || hay.includes(q)) && (!fDept || a.dept === fDept);
-  });
+  const filtered = self
+    ? allScored.filter(item => ks && String(item.kar.id) === String(ks.id))
+    : allScored.filter(item => {
+        const a = item.kar;
+        const hay = `${a.nip} ${a.nama} ${a.dept} ${a.bagian || ''}`.toLowerCase();
+        return (!q || hay.includes(q)) && (!fDept || a.dept === fDept);
+      });
 
-  const canC = canAccess('kinerja', 'c');
+  const canC = canAccess('kinerja', 'c'), canE = canAccess('kinerja', 'e');
   document.getElementById('tblKinerja').innerHTML = filtered.length ? filtered.map((item, idx) => {
     const a = item.kar;
     const pred = item.adaData ? getPredikatKinerja(item.skorAkhir) : { label:'Belum ada data', cls:'pending' };
     const rankIcon = !item.adaData ? '-' : idx === 0 ? '🥇' : (idx === 1 ? '🥈' : (idx === 2 ? '🥉' : `#${idx + 1}`));
+    const ket = getKeteranganKinerja(item, mode, bulan);
     return `<tr>
-      <td class="fw-bold">${rankIcon}</td>
+      ${self ? '' : `<td class="fw-bold">${rankIcon}</td>`}
       <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIP: ${esc(a.nip)}</div></td>
       <td><div>${esc(a.dept || '-')}</div><div class="small text-muted">${esc(a.bagian || a.jabatan || '-')}</div></td>
-      <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
+      <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Tdk Lengkap ${item.tdkLengkap} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
       <td class="text-center fw-bold text-primary">${item.skorDisiplin}</td>
       <td class="text-center fw-bold text-success">${item.nilaiKpi} <small class="text-muted">(${item.jumlahPenilaian}x)</small></td>
       <td class="text-center"><span class="badge bg-dark fs-6">${item.adaData ? item.skorAkhir : '-'}</span></td>
       <td><span class="badge-soft ${pred.cls}">${pred.label}</span></td>
-      <td class="text-end">${canC ? `<button class="btn btn-sm btn-outline-primary" onclick="openKinerjaModal(${a.id})" title="Nilai KPI"><i class="bi bi-star"></i></button>` : '-'}</td>
+      <td>${ketHtml(ket)}</td>
+      <td class="text-end text-nowrap">${(canC ? `<button class="btn btn-sm btn-outline-primary" onclick="openKinerjaModal(${a.id})" title="Nilai KPI"><i class="bi bi-star"></i></button> ` : '') + (!self && canE ? `<button class="btn btn-sm btn-outline-dark" onclick="openKetKinerja(${a.id})" title="Note khusus"><i class="bi bi-chat-left-text"></i></button>` : '') || '-'}</td>
     </tr>`;
-  }).join('') : '<tr><td colspan="9" class="text-center text-muted py-4">Tidak ada data karyawan</td></tr>';
+  }).join('') : `<tr><td colspan="10" class="text-center text-muted py-4">${self ? 'Data kinerja Anda belum tersedia' : 'Tidak ada data karyawan'}</td></tr>`;
 
-  const top7 = filtered.filter(x => x.adaData).slice(0, 7);
-  if (chKinerjaTop) chKinerjaTop.destroy();
+  const jb = document.getElementById('kinJadwalSaya');
+  if (jb) jb.innerHTML = (self && ks) ? htmlJadwalSaya(ks, bulan) : '';
+
+  if (chKinerjaTop) { chKinerjaTop.destroy(); chKinerjaTop = null; }
   const ctx = document.getElementById('chartKinerjaTop');
-  if (ctx){
+  if (ctx && !self){
+    const top7 = filtered.filter(x => x.adaData).slice(0, 7);
     chKinerjaTop = new Chart(ctx, {
       type: 'bar',
       data: {
@@ -5498,6 +5622,55 @@ function renderKinerja(){
       options: { indexAxis: 'y', responsive:true, maintainAspectRatio:false, plugins:{ legend:{ display:false } }, scales:{ x:{ beginAtZero:true, max:100 } } }
     });
   }
+}
+
+// ---- Admin: setting keterangan & note khusus ----
+function renderNoteList(){
+  const byId = new Map(DB.get('karyawan', []).map(k => [String(k.id), k]));
+  const notes = (DB.get('kinNotes', []) || []).slice().sort((a, b) => String(b.periode || '').localeCompare(String(a.periode || '')));
+  const per = p => { if (!p) return 'Semua periode'; const [y, m] = p.split('-'); return `${BULAN[+m - 1] || m} ${y}`; };
+  document.getElementById('tblKetNotes').innerHTML = notes.length ? notes.map(n => {
+    const k = byId.get(String(n.karId)) || {};
+    return `<tr><td class="small fw-semibold">${esc(k.nama || n.nama || '-')}</td><td class="small">${per(n.periode)}</td><td class="small">${esc(n.teks)}</td><td class="text-end"><button class="btn btn-sm btn-outline-danger py-0" onclick="hapusNoteKinerja(${n.id})"><i class="bi bi-trash"></i></button></td></tr>`;
+  }).join('') : '<tr><td colspan="4" class="text-center text-muted small py-2">Belum ada note khusus.</td></tr>';
+}
+function openKetKinerja(karId){
+  if (!canAccess('kinerja', 'e')) { toast('⛔ Anda tidak memiliki hak mengatur keterangan.'); return; }
+  const c = getKetSetting();
+  document.getElementById('ketMinPertahankan').value = c.pertahankan;
+  document.getElementById('ketMinTingkatkan').value = c.tingkatkan;
+  document.getElementById('ketKarId').innerHTML = DB.get('karyawan', []).filter(x => x.status === 'aktif').map(a => `<option value="${a.id}">${esc(a.nip)} — ${esc(a.nama)}</option>`).join('');
+  if (karId) document.getElementById('ketKarId').value = karId;
+  document.getElementById('ketPeriode').value = document.getElementById('kinBulan')?.value || todayStr().slice(0, 7);
+  document.getElementById('ketSemua').checked = false; document.getElementById('ketTeks').value = '';
+  renderNoteList();
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalKetKinerja')).show();
+}
+function simpanKetSetting(){
+  if (!canAccess('kinerja', 'e')) return;
+  const p = +document.getElementById('ketMinPertahankan').value, t = +document.getElementById('ketMinTingkatkan').value;
+  if (!(p > 0 && p <= 100 && t > 0 && t < p)) { alert('Ambang tidak valid: TINGKATKAN harus lebih kecil dari PERTAHANKAN (1–100).'); return; }
+  DB.set('kinKetSetting', { pertahankan: p, tingkatkan: t });
+  addLog('Setting Keterangan Kinerja', `PERTAHANKAN ≥ ${p}, TINGKATKAN ≥ ${t}`);
+  toast('✅ Ambang keterangan disimpan.'); renderKinerja();
+}
+function simpanNoteKinerja(){
+  if (!canAccess('kinerja', 'e')) return;
+  const karId = +document.getElementById('ketKarId').value, teks = document.getElementById('ketTeks').value.trim();
+  const periode = document.getElementById('ketSemua').checked ? '' : document.getElementById('ketPeriode').value;
+  if (!karId || !teks) { alert('Pilih karyawan dan isi note.'); return; }
+  if (!document.getElementById('ketSemua').checked && !/^\d{4}-\d{2}$/.test(periode)) { alert('Pilih bulan periode, atau centang "Semua periode".'); return; }
+  const a = DB.get('karyawan', []).find(x => x.id === karId) || {};
+  const list = (DB.get('kinNotes', []) || []).filter(n => !(String(n.karId) === String(karId) && (n.periode || '') === periode));
+  list.push({ id: uid(), karId, nama: a.nama, periode, teks, oleh: currentUser ? currentUser.nama : 'Admin' });
+  DB.set('kinNotes', list);
+  addLog('Note Khusus Kinerja', `${a.nama} (${periode || 'semua periode'})`);
+  document.getElementById('ketTeks').value = ''; renderNoteList(); renderKinerja(); toast('✅ Note khusus disimpan.');
+}
+function hapusNoteKinerja(id){
+  if (!canAccess('kinerja', 'e')) return;
+  DB.set('kinNotes', (DB.get('kinNotes', []) || []).filter(n => n.id !== id));
+  renderNoteList(); renderKinerja();
 }
 
 function openKinerjaModal(karId){
@@ -5544,9 +5717,11 @@ function simpanKinerja(){
 }
 
 function exportKinerjaXLS(){
-  const mode = document.getElementById('kinPeriodeMode')?.value || 'bulan';
-  const rows = hitungSkorPeriode(mode, document.getElementById('kinBulan')?.value).map((item, idx) => ({
-    Peringkat: idx + 1,
+  const mode = document.getElementById('kinPeriodeMode')?.value || 'bulan', bulan = document.getElementById('kinBulan')?.value;
+  const self = kinerjaHanyaSaya(), ks = self ? karyawanSaya() : null;
+  const data = hitungSkorPeriode(mode, bulan).filter(i => !self || (ks && String(i.kar.id) === String(ks.id)));
+  const rows = data.map((item, idx) => { const ket = getKeteranganKinerja(item, mode, bulan); return {
+    Peringkat: self ? '' : idx + 1,
     NIP: item.kar.nip,
     Nama: item.kar.nama,
     Departemen: item.kar.dept,
@@ -5555,6 +5730,7 @@ function exportKinerjaXLS(){
     Hadir_Tepat_Waktu: item.hadirTepat,
     Terlambat: item.telat,
     Pulang_Cepat: item.cepat,
+    Scan_Tidak_Lengkap: item.tdkLengkap,
     Sakit_Izin: item.sakitIzin,
     Cuti: item.cuti,
     Alpa: item.alpa,
@@ -5562,8 +5738,10 @@ function exportKinerjaXLS(){
     Skor_Disiplin: item.skorDisiplin,
     Nilai_KPI: item.nilaiKpi,
     Skor_Akhir: item.skorAkhir,
-    Predikat: item.adaData ? getPredikatKinerja(item.skorAkhir).label : 'Belum ada data'
-  }));
+    Predikat: item.adaData ? getPredikatKinerja(item.skorAkhir).label : 'Belum ada data',
+    Keterangan: ket.label,
+    Note_Khusus: ket.note
+  }; });
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Evaluasi_Kinerja');
