@@ -973,7 +973,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
               <option value="absensi">Dasar: Absensi saja</option>
               <option value="gabungan">Dasar: 60% Absensi + 40% KPI</option>
             </select></div>
-            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Izin 70, <b>Scan Tidak Lengkap = pengurang terbesar</b> (default 40, diatur di Setting Shift), <b>Alpa 0</b>. <b>Terlambat / Pulang Cepat bertingkat</b>: 100 dikurangi pengurang menurut lama selisih dari jadwal masing-masing (shift, satpam, NS Geser), minimal 50; datang lebih cepat / pulang lebih lama tidak dihitung. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
+            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Izin 70, <b>Scan Tidak Lengkap</b> mengikuti nilai di Setting Shift (default 40), <b>Alpa 0</b>. <b>Terlambat / Pulang Cepat bertingkat</b>: pengurang mengikuti lama selisih dari jadwal masing-masing (shift, satpam, NS Geser), dengan pengurang minimum 10 poin untuk setiap pelanggaran. Nilai harian minimal 50. Cuti dan hari Libur tidak menurunkan skor. Skor absensi = rata-rata poin pada hari kerja yang dinilai untuk karyawan tersebut; tidak dibandingkan dengan jumlah hari kerja pegawai lain.</div></div>
           </div>
           <div class="row g-3 mb-3">
             <div class="col-lg-8" id="kinColTabel">
@@ -1770,7 +1770,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div id="nsgBulanList" class="d-flex flex-wrap gap-1"></div>
         <hr>
         <div class="fw-bold mb-1"><i class="bi bi-bar-chart-steps me-1"></i> Poin Bertingkat Terlambat / Pulang Cepat</div>
-        <div class="small text-muted mb-2">Poin harian = 100 − pengurang(terlambat) − pengurang(pulang cepat), minimal 50. Datang lebih cepat dan pulang lebih lama tidak dihitung.</div>
+        <div class="small text-muted mb-2">Poin harian = 100 − pengurang(terlambat) − pengurang(pulang cepat), minimal 50. Setiap kejadian terlambat atau pulang cepat memiliki pengurang minimal 10 poin. Datang lebih cepat dan pulang lebih lama tidak dihitung.</div>
         <div class="row g-2 small fw-bold text-muted mb-1"><div class="col-6">Selisih (menit)</div><div class="col-6">Pengurang poin</div></div>
         <div id="tingkatRows"></div>
         <div class="row g-2 align-items-center mt-2"><div class="col-8 small fw-semibold">Absensi Tidak Lengkap (poin harian)</div><div class="col-4"><input type="number" class="form-control form-control-sm" id="tg_tdkLengkap" min="0" max="49"></div></div>
@@ -3681,9 +3681,25 @@ const KODE_ABSEN = {
   'sd':{k:'sakit',arti:'Sakit — menunggu keterangan Klinik'},
   'cuti tahunan':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ct':{k:'cuti',ket:'Cuti Tahunan',arti:'Cuti Tahunan'}, 'ci':{k:'cuti',ket:'Cuti Istimewa',arti:'Cuti Istimewa'},
   'dinas luar':{k:'dl',arti:'Dinas Luar (dihitung hadir)'},
-  'istirahat':{k:'libur',ket:'Hari istirahat',arti:'Libur — hari istirahat (disimpan sebagai Libur, tidak dinilai)'}, 'tidak terjadwal':{k:'libur',ket:'Tidak terjadwal',arti:'Libur — tidak terjadwal (disimpan sebagai Libur, tidak dinilai)'}
+  'istirahat':{k:'libur',ket:'Hari istirahat',arti:'Libur — hari istirahat (disimpan sebagai Libur, tidak dinilai)'},
+  'tidak terjadwal':{k:'libur',ket:'Tidak terjadwal',arti:'Libur — tidak terjadwal (disimpan sebagai Libur, tidak dinilai)'},
+  'libur':{k:'libur',ket:'Hari libur',arti:'Libur resmi/ditetapkan (tidak dinilai)'},
+  'libur resmi':{k:'libur',ket:'Libur resmi',arti:'Libur resmi/ditetapkan (tidak dinilai)'},
+  'libur nasional':{k:'libur',ket:'Libur nasional',arti:'Libur resmi/ditetapkan (tidak dinilai)'},
+  'tanggal merah':{k:'libur',ket:'Tanggal merah',arti:'Libur resmi/ditetapkan (tidak dinilai)'},
+  'libur bersama':{k:'libur',ket:'Libur bersama',arti:'Libur resmi/ditetapkan (tidak dinilai)'},
+  'off':{k:'libur',ket:'Hari off',arti:'Hari off/ditetapkan (tidak dinilai)'},
+  'day off':{k:'libur',ket:'Hari off',arti:'Hari off/ditetapkan (tidak dinilai)'},
+  'rest day':{k:'libur',ket:'Hari istirahat',arti:'Hari istirahat (tidak dinilai)'}
 };
 const normKode = v => String(v || '').trim().toLowerCase().replace(/\s+/g, ' ');
+// Libur resmi/terjadwal dan seluruh jenis cuti adalah hari non-penilaian.
+// Status disamakan agar variasi label dari impor/manual tidak mengurangi poin.
+function statusTidakDinilaiSkor(status){
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'libur' || s.startsWith('libur ') || s === 'off' || s === 'day off' || s === 'rest day'
+    || s === 'cuti' || s.startsWith('cuti ') || s === 'leave';
+}
 const adalahSatpam = k => !!k && /satpam|security|sekuriti|keamanan/i.test([k.jabatan, k.bagian, k.dept].join(' '));
 function getShiftCfg(){
   const c = DB.get('jamShift', {}) || {}, g = key => Object.assign({}, DEF_SHIFT[key], c[key] || {});
@@ -3697,8 +3713,11 @@ function getTingkat(){
 }
 function potongPoin(mnt, tg){
   if (!(mnt > 0)) return 0;
-  for (const t of tg) if (t.maks == null || mnt <= t.maks) return +t.pot || 0;
-  return +tg[tg.length - 1].pot || 0;
+  // Setiap pelanggaran nyata (terlambat / pulang cepat) memiliki bobot minimum 10 poin,
+  // supaya pelanggaran berulang tidak tetap menghasilkan skor hampir sempurna hanya
+  // karena selisihnya beberapa menit. Nilai di atas 10 tetap mengikuti tabel pengaturan.
+  for (const t of tg) if (t.maks == null || mnt <= t.maks) return Math.max(10, +t.pot || 0);
+  return Math.max(10, +tg[tg.length - 1].pot || 0);
 }
 // Poin harian = 100 - pengurang(telat) - pengurang(pulang cepat); minimal 50
 function poinDariMenit(telat, cepat){
@@ -5397,20 +5416,20 @@ function hitungSkorPeriode(mode, bulan){
     return String(tgl).startsWith(tahunPrefix);
   };
 
-  // Poin per hari absensi. Cuti (hak karyawan) tidak ikut dirata-rata.
+  // Poin per hari absensi. Semua jenis cuti dan hari libur resmi/terjadwal tidak ikut dirata-rata.
   const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':getPoinTidakLengkap(),
     'Telat & Pulang Cepat':50, 'Sakit':80, 'Izin':70, 'Alpa':0 };
   const basis = document.getElementById('kinBasis')?.value || 'absensi';
   const perId = new Map();
   absAll.forEach(r => {
-    if (r.status === 'Libur' || !matchPeriode(r.tgl)) return;   // hari libur tidak dinilai & tidak masuk hitungan hari tercatat
+    if (statusTidakDinilaiSkor(r.status) || !matchPeriode(r.tgl)) return;   // semua libur resmi/terjadwal dan cuti dikecualikan
     const id = String(r.karId);
     if (!perId.has(id)) perId.set(id, []);
     perId.get(id).push(r);
   });
   const perKar = kars.map(a => ({ a, abs: perId.get(String(a.id)) || [] }));
-  // Hari tercatat terbanyak pada periode ini: pembanding kelengkapan kehadiran
-  const hariMaks = Math.max(0, ...perKar.map(x => x.abs.length));
+  // Penilaian memakai hari kerja milik masing-masing karyawan; hari Libur tidak dinilai.
+  // Tidak membandingkan jumlah hari tercatat antarpegawai karena pola libur dapat berbeda.
 
   return perKar.map(({ a, abs }) => {
     const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
@@ -5419,7 +5438,10 @@ function hitungSkorPeriode(mode, bulan){
       // Nilai ulang dari jam scan + jadwal (shift / satpam / NS Geser); poin terlambat/pulang cepat bertingkat
       const e = absEfektif(r, a);
       const st = String(e.status || '');
-      if (st === 'Cuti'){ cuti++; return; }
+      if (statusTidakDinilaiSkor(st)){
+        if (st.toLowerCase().startsWith('cuti') || st.toLowerCase() === 'leave') cuti++;
+        return;
+      }
       const p = e.poinMenit != null ? e.poinMenit : (st.startsWith('Sakit') ? POIN.Sakit : POIN[st]);
       if (p === undefined) return;
       poin += p; dinilai++;
@@ -5432,8 +5454,10 @@ function hitungSkorPeriode(mode, bulan){
     });
 
     const totalHari = abs.length;
-    // Skor = rata-rata poin x kelengkapan (hari tercatat / hari terbanyak)
-    const skorDisiplin = dinilai ? Math.round((poin / dinilai) * (totalHari / hariMaks) * 10) / 10 : 0;
+    // Skor = rata-rata poin pada hari yang memang dinilai untuk karyawan tersebut.
+    // Semua variasi Libur dan Cuti sudah dikeluarkan sebelum menghitung rata-rata.
+    // Dengan demikian pola libur 1 hari atau 2 hari per minggu tidak mengurangi skor.
+    const skorDisiplin = dinilai ? Math.round((poin / dinilai) * 10) / 10 : 0;
 
     let nilaiKpi = 85;
     let catatanTerakhir = '';
