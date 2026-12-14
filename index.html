@@ -961,9 +961,10 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="panel-body">
           <div class="row g-2 mb-3">
             <div class="col-md-3"><input type="text" class="form-control" id="kinCari" placeholder="🔍 Cari NIP / Nama..." oninput="renderKinerja()"></div>
+            <div class="col-6 col-md-3"><input type="month" class="form-control" id="kinBulan" onchange="renderKinerja()" aria-label="Bulan penilaian"></div>
             <div class="col-6 col-md-3"><select class="form-select" id="kinPeriodeMode" onchange="renderKinerja()">
-              <option value="bulan">Periode: Bulan Ini</option>
-              <option value="tahun">Periode: Tahun Ini</option>
+              <option value="bulan">Periode: Bulanan</option>
+              <option value="tahun">Periode: Tahunan</option>
               <option value="hari">Periode: Hari Ini</option>
             </select></div>
             <div class="col-6 col-md-3"><select class="form-select" id="kinDept" onchange="renderKinerja()"><option value="">Semua Departemen</option></select></div>
@@ -2789,7 +2790,9 @@ function goPage(pageId){
   if (pageId === 'profilsaya') renderProfilSaya();
   if (pageId === 'slipsaya') renderSlipSaya();
   if (pageId === 'cutisaya') renderCutiSayaPage();
-  if (pageId === 'kinerja') renderKinerja();
+  if (pageId === 'kinerja') setTimeout(() => {
+    try { renderKinerja(); } catch(e) { console.error(e); toast('⚠️ Dasbor kinerja gagal dimuat: ' + e.message); }
+  }, 30);
   if (pageId === 'payroll_jabatan') renderPayrollSection('jabatan');
   if (pageId === 'payroll_operator') renderPayrollSection('operator');
   if (pageId === 'karyawan') renderKaryawan();
@@ -5211,13 +5214,13 @@ function temaReset(){ pilihTemaPreset('lavender'); toast('✅ Tema dikembalikan 
 // ==================== 10. EVALUASI KINERJA & POPUP KARYAWAN TERBAIK ====================
 let chKinerjaTop = null;
 
-function hitungSkorPeriode(mode){
+function hitungSkorPeriode(mode, bulan){
   const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
   const absAll = DB.get('absensi', []);
   const kpiAll = DB.get('kinerja', []);
   const today = todayStr();
-  const bulanPrefix = today.slice(0, 7);
-  const tahunPrefix = today.slice(0, 4);
+  const bulanPrefix = bulan || today.slice(0, 7);
+  const tahunPrefix = bulanPrefix.slice(0, 4);
 
   const matchPeriode = tgl => {
     if (!tgl) return false;
@@ -5230,7 +5233,14 @@ function hitungSkorPeriode(mode){
   const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':75,
     'Telat & Pulang Cepat':50, 'Sakit':80, 'Izin':70, 'Alpa':0 };
   const basis = document.getElementById('kinBasis')?.value || 'absensi';
-  const perKar = kars.map(a => ({ a, abs: absAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl)) }));
+  const perId = new Map();
+  absAll.forEach(r => {
+    if (!matchPeriode(r.tgl)) return;
+    const id = String(r.karId);
+    if (!perId.has(id)) perId.set(id, []);
+    perId.get(id).push(r);
+  });
+  const perKar = kars.map(a => ({ a, abs: perId.get(String(a.id)) || [] }));
   // Hari tercatat terbanyak pada periode ini: pembanding kelengkapan kehadiran
   const hariMaks = Math.max(0, ...perKar.map(x => x.abs.length));
 
@@ -5295,9 +5305,19 @@ function renderKinerja(){
   const q = (document.getElementById('kinCari')?.value || '').toLowerCase().trim();
   const fDept = document.getElementById('kinDept')?.value || '';
 
+  // Bulan terpilih; awalnya bulan terbaru yang punya data absensi
+  const elBulan = document.getElementById('kinBulan');
+  if (elBulan && !elBulan.value){
+    const kini = todayStr().slice(0, 7);
+    elBulan.value = DB.get('absensi', []).map(x => String(x.tgl || '').slice(0, 7))
+      .filter(x => x && x <= kini).sort().pop() || kini;
+  }
+  const bulan = elBulan?.value || todayStr().slice(0, 7);
+  const [thn, bln] = bulan.split('-').map(Number);
+
   const bestToday = hitungSkorPeriode('hari').find(x => x.adaData);
-  const bestMonth = hitungSkorPeriode('bulan').find(x => x.adaData);
-  const bestYear = hitungSkorPeriode('tahun').find(x => x.adaData);
+  const bestMonth = hitungSkorPeriode('bulan', bulan).find(x => x.adaData);
+  const bestYear = hitungSkorPeriode('tahun', bulan).find(x => x.adaData);
 
   const cardWinner = (title, sub, item, cls) => {
     if (!item) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-trophy"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
@@ -5314,10 +5334,10 @@ function renderKinerja(){
 
   document.getElementById('kinerjaHighlights').innerHTML =
     cardWinner('Terbaik Hari Ini', tglPanjang(todayStr()), bestToday, '') +
-    cardWinner('Terbaik Bulan Ini', `${BULAN[new Date().getMonth()]} ${new Date().getFullYear()}`, bestMonth, 'c2') +
-    cardWinner('Terbaik Tahun Ini', `Tahun ${new Date().getFullYear()}`, bestYear, 'c3');
+    cardWinner('Terbaik Bulanan', `${BULAN[bln - 1]} ${thn}`, bestMonth, 'c2') +
+    cardWinner('Terbaik Tahunan', `Tahun ${thn}`, bestYear, 'c3');
 
-  const allScored = hitungSkorPeriode(mode);
+  const allScored = hitungSkorPeriode(mode, bulan);
   const filtered = allScored.filter(item => {
     const a = item.kar;
     const hay = `${a.nip} ${a.nama} ${a.dept} ${a.bagian || ''}`.toLowerCase();
@@ -5402,7 +5422,7 @@ function simpanKinerja(){
 
 function exportKinerjaXLS(){
   const mode = document.getElementById('kinPeriodeMode')?.value || 'bulan';
-  const rows = hitungSkorPeriode(mode).map((item, idx) => ({
+  const rows = hitungSkorPeriode(mode, document.getElementById('kinBulan')?.value).map((item, idx) => ({
     Peringkat: idx + 1,
     NIP: item.kar.nip,
     Nama: item.kar.nama,
