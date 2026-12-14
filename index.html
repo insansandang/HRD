@@ -972,7 +972,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
               <option value="absensi">Dasar: Absensi saja</option>
               <option value="gabungan">Dasar: 60% Absensi + 40% KPI</option>
             </select></div>
-            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Terlambat / Pulang Cepat / Tidak Lengkap 75, Izin 70, Telat &amp; Pulang Cepat 50, <b>Alpa 0</b>. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
+            <div class="col-12"><div class="small text-muted" id="kinFormulaNote">Poin per hari: <b>Hadir / Dinas Luar 100</b>, Sakit 80, Tidak Lengkap 75, Izin 70, <b>Alpa 0</b>. <b>Terlambat / Pulang Cepat bertingkat</b>: 100 dikurangi pengurang menurut lama selisih dari jadwal masing-masing (shift, satpam, NS Geser), minimal 50; datang lebih cepat / pulang lebih lama tidak dihitung. Cuti tidak dirata-rata. Skor absensi = rata-rata poin × (hari tercatat ÷ hari tercatat terbanyak).</div></div>
           </div>
           <div class="row g-3 mb-3">
             <div class="col-lg-8">
@@ -1080,6 +1080,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-secondary" onclick="openSettingJamModal()"><i class="bi bi-clock me-1"></i> Setting Jam Kerja</button>
             <button class="btn btn-sm btn-outline-secondary" onclick="openSettingShiftModal()"><i class="bi bi-calendar-week me-1"></i> Setting Shift</button>
+            <button class="btn btn-sm btn-outline-warning" onclick="hitungUlangAbsensi()" title="Hitung ulang seluruh data sesuai jadwal & aturan terbaru"><i class="bi bi-arrow-repeat me-1"></i> Hitung Ulang</button>
             <button class="btn btn-sm btn-success perm-create" onclick="openModalMesin()"><i class="bi bi-hdd-network me-1"></i> Import Mesin (.txt)</button>
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportAbsensiModal()"><i class="bi bi-file-earmark-arrow-up"></i> Upload Mesin / Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportAbsensiXLS()"><i class="bi bi-file-excel"></i> Export Rekap</button>
@@ -1657,7 +1658,10 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         </div>
         <div class="row g-2 mb-3" id="boxJamAbsensi">
           <div class="col-6"><label class="form-label">Jam Masuk (Scan In)</label><input type="time" class="form-control" id="absJamIn" value="08:00"></div>
-          <div class="col-6"><label class="form-label">Jam Pulang (Scan Out)</label><input type="time" class="form-control" id="absJamOut" value="17:00"></div>
+          <div class="col-6"><label class="form-label">Jam Pulang (Scan Out)</label><input type="time" class="form-control" id="absJamOut" value="16:15"></div>
+          <div class="col-12"><label class="form-label">Jadwal Kerja</label><select class="form-select" id="absJadwal">
+            <option value="">Otomatis (diduga dari jam scan)</option><option value="nonshift">Non-Shift (NS)</option><option value="pagi">Shift Pagi</option><option value="siang">Shift Siang</option><option value="malam">Shift Malam</option></select>
+            <div class="form-text">Satpam otomatis memakai jadwal satpam. NS Geser mengikuti bulan yang diatur di Setting Shift.</div></div>
         </div>
         <div class="mb-2"><label class="form-label">Keterangan / Catatan</label><input class="form-control" id="absKet" placeholder="cth: Shift 1 / Surat dokter / Tugas luar"></div>
       </div>
@@ -1673,7 +1677,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
       <div class="modal-header"><h5 class="modal-title"><i class="bi bi-fingerprint me-1"></i> Upload Data Jam Absensi (Mesin Fingerprint / Excel)</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
         <div class="alert alert-info py-2 small">
-          <b>Format Kolom Excel/CSV yang Didukung:</b> <code>NIP</code>, <code>Tanggal</code> (YYYY-MM-DD), <code>Jam_Masuk</code> (HH:MM), <code>Jam_Pulang</code> (HH:MM), <code>Keterangan</code> (opsional).<br>
+          <b>Format Kolom Excel/CSV yang Didukung:</b> <code>NIP</code>, <code>Tanggal</code> (YYYY-MM-DD), <code>Jam_Masuk</code> (HH:MM), <code>Jam_Pulang</code> (HH:MM), <code>Jadwal</code> (opsional: NS / Pagi / Siang / Malam; kosong = diduga dari jam scan), <code>Keterangan</code> (opsional).<br>
           Sistem akan otomatis menghitung <b>Durasi Kerja, Keterlambatan, Pulang Cepat, dan Status</b> berdasarkan pengaturan jam kerja!
         </div>
         <input type="file" class="form-control mb-3" id="impAbsFile" accept=".xlsx,.xls,.csv" onchange="previewImportAbsensi(event)">
@@ -1713,7 +1717,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 
 <!-- ==================== MODAL SETTING SHIFT ==================== -->
 <div class="modal fade" id="modalSettingShift" tabindex="-1">
-  <div class="modal-dialog modal-dialog-centered">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header"><h5 class="modal-title"><i class="bi bi-calendar-week me-1"></i> Setting Jadwal Shift</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
@@ -1723,7 +1727,18 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="fw-bold mb-1"><i class="bi bi-shield-check me-1"></i> Jadwal Shift Khusus Satpam</div>
         <div class="small text-muted mb-2">Berlaku untuk karyawan dengan jabatan/bagian/departemen berisi: satpam, security, keamanan. Non-Shift Satpam memakai jadwal Non-Shift di atas.</div>
         <div id="shiftRowsSatpam"></div>
-        <div class="small text-muted mt-3">Toleransi keterlambatan / pulang cepat memakai pengaturan di <b>Setting Jam Kerja</b>.</div>
+        <hr>
+        <div class="fw-bold mb-1"><i class="bi bi-brightness-high me-1"></i> NS Geser (bulan tertentu)</div>
+        <div class="small text-muted mb-2">Pada bulan yang ditambahkan di bawah, jadwal <b>Non-Shift</b> (semua karyawan, termasuk satpam NS) memakai jam NS Geser, bukan jam Non-Shift biasa.</div>
+        <div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">NS Geser</div><div class="col-4"><input type="time" class="form-control" id="nsg_in"></div><div class="col-4"><input type="time" class="form-control" id="nsg_out"></div></div>
+        <div class="input-group input-group-sm mb-2"><input type="month" class="form-control" id="nsgBulanBaru"><button class="btn btn-outline-primary" type="button" onclick="nsgTambahBulan()">Tambah Bulan</button></div>
+        <div id="nsgBulanList" class="d-flex flex-wrap gap-1"></div>
+        <hr>
+        <div class="fw-bold mb-1"><i class="bi bi-bar-chart-steps me-1"></i> Poin Bertingkat Terlambat / Pulang Cepat</div>
+        <div class="small text-muted mb-2">Poin harian = 100 − pengurang(terlambat) − pengurang(pulang cepat), minimal 50. Datang lebih cepat dan pulang lebih lama tidak dihitung.</div>
+        <div class="row g-2 small fw-bold text-muted mb-1"><div class="col-6">Selisih (menit)</div><div class="col-6">Pengurang poin</div></div>
+        <div id="tingkatRows"></div>
+        <button type="button" class="btn btn-sm btn-link p-0" onclick="resetTingkat()">Kembalikan ke default</button>
       </div>
       <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanSettingShift()">Simpan</button></div>
     </div>
@@ -1736,6 +1751,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
     <div class="modal-content">
       <div class="modal-header"><h5 class="modal-title">Pengaturan Standar Jam Kerja</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
+        <div class="alert alert-warning py-2 small">Penilaian terlambat / pulang cepat kini memakai <b>Setting Shift</b> (NS, Pagi, Siang, Malam, Satpam, NS Geser). Jam baku di sini hanya cadangan dan tidak dipakai menghitung poin.</div>
         <div class="row g-3">
           <div class="col-6"><label class="form-label">Jam Masuk Baku</label><input type="time" class="form-control" id="cfgJamMasuk"></div>
           <div class="col-6"><label class="form-label">Jam Pulang Baku</label><input type="time" class="form-control" id="cfgJamPulang"></div>
@@ -3595,32 +3611,14 @@ function timeToMin(t){
   const [h, m] = String(t).split(':').map(Number);
   return isNaN(h) || isNaN(m) ? null : h * 60 + m;
 }
-function hitungMetrikAbsensi(jamIn, jamOut, manualStatus){
+// Penilaian absensi SATU PINTU: semua jalur (mesin, manual, Excel, dashboard, payroll) memakai nilaiJadwal()
+function hitungMetrikAbsensi(jamIn, jamOut, manualStatus, kar, tgl, shiftKey){
   if (manualStatus && manualStatus !== 'AUTO'){
-    return { durasi:'-', telatMnt:0, cepatMnt:0, status:manualStatus };
+    return { durasi:'-', telatMnt:0, cepatMnt:0, status:manualStatus, sh:'', diduga:false };
   }
-  const cfg = DB.get('jamKerja', { masuk:'08:00', pulang:'17:00', toleransi:15 });
-  const mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
-  const stdIn = timeToMin(cfg.masuk) ?? 480, stdOut = timeToMin(cfg.pulang) ?? 1020;
-  const tol = 0; // tanpa toleransi: telat 1 menit pun tercatat
-
-  if (mIn === null && mOut === null) return { durasi:'-', telatMnt:0, cepatMnt:0, status:'Alpa' };
-
-  let telatMnt = 0, cepatMnt = 0, durasi = '-';
-  if (mIn !== null && mIn > stdIn + tol) telatMnt = mIn - stdIn;
-  if (mOut !== null && mOut < stdOut) cepatMnt = stdOut - mOut;
-  if (mIn !== null && mOut !== null){
-    let diff = mOut - mIn;
-    if (diff < 0) diff += 1440;
-    durasi = `${Math.floor(diff/60)}j ${diff%60}m`;
-  }
-
-  let status = 'Hadir';
-  if (telatMnt > 0 && cepatMnt > 0) status = 'Telat & Pulang Cepat';
-  else if (telatMnt > 0) status = 'Terlambat';
-  else if (cepatMnt > 0) status = 'Pulang Cepat';
-
-  return { durasi, telatMnt, cepatMnt, status };
+  if (timeToMin(jamIn) === null && timeToMin(jamOut) === null) return { durasi:'-', telatMnt:0, cepatMnt:0, status:'Alpa', sh:'', diduga:false };
+  const ev = nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey);
+  return Object.assign({ durasi: hitungDurasi(jamIn, jamOut) }, ev);
 }
 
 
@@ -3630,6 +3628,11 @@ const DEF_SHIFT = { pagi:{masuk:'06:00',pulang:'14:00'}, siang:{masuk:'14:00',pu
 // Jadwal khusus Satpam hanya untuk shift; Non-Shift Satpam memakai jadwal normal (08:00–16:15) seperti unit lain
 const DEF_SATPAM = { pagi:{masuk:'07:00',pulang:'15:00'}, siang:{masuk:'15:00',pulang:'23:00'}, malam:{masuk:'23:00',pulang:'07:00'} };
 const SHIFT_SATPAM = ['pagi','siang','malam'];
+// NS Geser: pada bulan tertentu jadwal Non-Shift bergeser (mis. masuk 07:00 pulang 15:15)
+const DEF_NSGESER = { masuk:'07:00', pulang:'15:15', bulan:[] };
+// Poin bertingkat: pengurang poin menurut lama selisih (menit). maks:null = tanpa batas atas.
+const DEF_TINGKAT = [ {maks:5,pot:3}, {maks:15,pot:8}, {maks:30,pot:12}, {maks:60,pot:18}, {maks:120,pot:22}, {maks:null,pot:25} ];
+const STATUS_SCAN = ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'];
 const SHIFT_LABEL = { pagi:'Pagi', siang:'Siang', malam:'Malam', nonshift:'Non-Shift' };
 // Arti kode keterangan pada laporan mesin
 const KODE_ABSEN = {
@@ -3645,16 +3648,72 @@ const adalahSatpam = k => !!k && /satpam|security|sekuriti|keamanan/i.test([k.ja
 function getShiftCfg(){
   const c = DB.get('jamShift', {}) || {}, g = key => Object.assign({}, DEF_SHIFT[key], c[key] || {});
   const sp = key => Object.assign({}, DEF_SATPAM[key], (c.satpam || {})[key] || {});
-  return { pagi:g('pagi'), siang:g('siang'), malam:g('malam'), nonshift:g('nonshift'), satpam:{ pagi:sp('pagi'), siang:sp('siang'), malam:sp('malam') } };
+  const nsg = Object.assign({}, DEF_NSGESER, c.nsGeser || {}); if (!Array.isArray(nsg.bulan)) nsg.bulan = [];
+  return { pagi:g('pagi'), siang:g('siang'), malam:g('malam'), nonshift:g('nonshift'), nsGeser:nsg, satpam:{ pagi:sp('pagi'), siang:sp('siang'), malam:sp('malam') } };
 }
+function getTingkat(){
+  const t = DB.get('poinTingkat', null);
+  return Array.isArray(t) && t.length >= 2 ? t : DEF_TINGKAT;
+}
+function potongPoin(mnt, tg){
+  if (!(mnt > 0)) return 0;
+  for (const t of tg) if (t.maks == null || mnt <= t.maks) return +t.pot || 0;
+  return +tg[tg.length - 1].pot || 0;
+}
+// Poin harian = 100 - pengurang(telat) - pengurang(pulang cepat); minimal 50
+function poinDariMenit(telat, cepat){
+  const tg = getTingkat();
+  return Math.max(50, 100 - potongPoin(telat, tg) - potongPoin(cepat, tg));
+}
+// Jadwal efektif: Satpam punya jadwal shift sendiri; NS mengikuti NS Geser pada bulan yang ditandai
+function jadwalShift(cfg, shiftKey, satpam, tgl){
+  if (shiftKey === 'nonshift'){
+    if (cfg.nsGeser.bulan.includes(String(tgl || '').slice(0, 7))) return { masuk:cfg.nsGeser.masuk, pulang:cfg.nsGeser.pulang, geser:true };
+    return cfg.nonshift;
+  }
+  if (satpam && cfg.satpam[shiftKey]) return cfg.satpam[shiftKey];
+  return cfg[shiftKey] || cfg.nonshift;
+}
+// Tebak jadwal dari jam scan (dipakai bila jadwal tidak diketahui): pilih jadwal dengan jarak masuk+pulang terkecil
+function tebakShift(jamIn, jamOut, satpam, tgl){
+  const cfg = getShiftCfg(), mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
+  const sirk = (a, b) => { const d = Math.abs(a - b) % 1440; return Math.min(d, 1440 - d); };
+  let best = 'nonshift', bd = Infinity;
+  ['nonshift','pagi','siang','malam'].forEach(k => {
+    const j = jadwalShift(cfg, k, satpam, tgl); let d = 0;
+    if (mIn !== null) d += sirk(mIn, timeToMin(j.masuk));
+    if (mOut !== null) d += sirk(mOut, timeToMin(j.pulang));
+    if (d < bd) { bd = d; best = k; }
+  });
+  return best;
+}
+function nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey){
+  const satpam = adalahSatpam(kar); let sh = shiftKey, diduga = false;
+  if (!sh || !SHIFT_LABEL[sh]) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
+  return Object.assign({ sh, diduga }, hitungAbsensiShift(sh, satpam, jamIn, jamOut, tgl));
+}
+// Nilai efektif sebuah baris absensi (status, menit, poin) dari jam scan + jadwal yang berlaku
+function absEfektif(r, kar){
+  const st = String(r.status || '');
+  if (!STATUS_SCAN.includes(st) || !(r.jamIn || r.jamOut)) return Object.assign({}, r, { poinMenit:null });
+  const ev = nilaiJadwal(r.jamIn, r.jamOut, kar, r.tgl, r.sh);
+  return Object.assign({}, r, { status:ev.status, telatMnt:ev.telatMnt, cepatMnt:ev.cepatMnt, sh:ev.sh,
+    diduga: r.sh ? !!r.shAuto : ev.diduga, jadwal:ev.jadwal, geser:ev.geser, poinMenit:ev.poin });
+}
+const normJadwal = v => {
+  const s = String(v || '').trim().toLowerCase(); if (!s) return '';
+  if (/^(ns|nr|nrs|non ?-?shift|normal)/.test(s)) return 'nonshift';
+  if (/pagi|^kp$/.test(s)) return 'pagi'; if (/siang|^ks$/.test(s)) return 'siang'; if (/malam|^km$/.test(s)) return 'malam';
+  return '';
+};
 function hitungDurasi(jamIn, jamOut){
   const a = timeToMin(jamIn), b = timeToMin(jamOut); if (a === null || b === null) return '-';
   let d = b - a; if (d < 0) d += 1440; return `${Math.floor(d / 60)}j ${d % 60}m`;
 }
-// Hitung status berdasarkan jadwal shift (mendukung shift malam lintas hari & jadwal satpam +1 jam)
-function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut){
-  const cfg = getShiftCfg();
-  const sh = (satpam && cfg.satpam[shiftKey]) ? cfg.satpam[shiftKey] : (cfg[shiftKey] || cfg.nonshift);   // Satpam: jadwal khusus hanya utk shift
+// Hitung status berdasarkan jadwal shift (shift malam lintas hari, jadwal satpam, NS Geser).
+// Datang lebih cepat / pulang lebih lama TIDAK dihitung; hanya terlambat & pulang cepat.
+function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut, tgl){
+  const sh = jadwalShift(getShiftCfg(), shiftKey, satpam, tgl);
   const tol = 0; // tanpa toleransi masuk maupun pulang
   const sIn = timeToMin(sh.masuk); let sOut = timeToMin(sh.pulang);
   if (sOut <= sIn) sOut += 1440;
@@ -3666,7 +3725,7 @@ function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut){
   let status = 'Hadir';
   if (telatMnt && cepatMnt) status = 'Telat & Pulang Cepat'; else if (telatMnt) status = 'Terlambat'; else if (cepatMnt) status = 'Pulang Cepat';
   const f = m => String(Math.floor((m % 1440) / 60)).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-  return { telatMnt, cepatMnt, status, jadwal: f(sIn) + '–' + f(sOut) };
+  return { telatMnt, cepatMnt, status, jadwal: f(sIn) + '–' + f(sOut), geser: !!sh.geser, poin: poinDariMenit(telatMnt, cepatMnt) };
 }
 
 // ---- Pencocokan ID mesin → karyawan (idAbsen → NIP → bagian angka NIP yang unik) ----
@@ -3811,7 +3870,7 @@ function prosesMesin(){
       rec.sh = info.shift;
       if (!r.jin && !r.jout) { rec.status = 'Alpa'; rec.klinik = 'tanpa'; rec.ket = 'Tidak ada scan (jadwal ' + SHIFT_LABEL[info.shift] + ') — belum ada keterangan'; st.alpa++; }
       else {
-        const m = hitungAbsensiShift(info.shift, adalahSatpam(k), r.jin, r.jout);
+        const m = hitungAbsensiShift(info.shift, adalahSatpam(k), r.jin, r.jout, r.tgl);
         rec.telatMnt = m.telatMnt; rec.cepatMnt = m.cepatMnt; rec.status = m.status;
         if (!r.jin || !r.jout) { rec.status = 'Tidak Lengkap'; rec.ket = 'Scan ' + (r.jin ? 'pulang' : 'masuk') + ' kosong — perlu dikoreksi'; st.lengkap++; }
         else if (adalahSatpam(k) && SHIFT_SATPAM.includes(info.shift)) rec.ket = 'Jadwal satpam ' + m.jadwal;
@@ -3835,10 +3894,37 @@ function prosesMesin(){
 }
 
 // ---- Setting shift ----
+let NSG_BULAN = [];
+function renderNsgBulan(){
+  NSG_BULAN.sort();
+  document.getElementById('nsgBulanList').innerHTML = NSG_BULAN.length
+    ? NSG_BULAN.map(b => { const [y, m] = b.split('-'); return `<span class="badge text-bg-light border">${BULAN[+m - 1] || m} ${y} <a href="#" class="text-danger text-decoration-none ms-1" onclick="nsgHapusBulan('${b}');return false">&times;</a></span>`; }).join('')
+    : '<span class="small text-muted">Belum ada bulan NS Geser.</span>';
+}
+function nsgTambahBulan(){
+  const v = document.getElementById('nsgBulanBaru').value;
+  if (!/^\d{4}-\d{2}$/.test(v)) { toast('⚠️ Pilih bulan terlebih dahulu.'); return; }
+  if (!NSG_BULAN.includes(v)) NSG_BULAN.push(v);
+  document.getElementById('nsgBulanBaru').value = ''; renderNsgBulan();
+}
+function nsgHapusBulan(b){ NSG_BULAN = NSG_BULAN.filter(x => x !== b); renderNsgBulan(); }
+function renderTingkatRows(tg){
+  document.getElementById('tingkatRows').innerHTML = tg.map((t, i) => {
+    const akhir = i === tg.length - 1;
+    return `<div class="row g-2 align-items-center mb-1"><div class="col-6">${akhir
+      ? `<div class="input-group input-group-sm"><span class="input-group-text">lebih dari ${tg[i - 1].maks}</span><input class="form-control" disabled value="mnt"></div>`
+      : `<div class="input-group input-group-sm"><span class="input-group-text">s.d.</span><input type="number" min="1" class="form-control" id="tg_maks_${i}" value="${t.maks}"><span class="input-group-text">mnt</span></div>`}</div>
+      <div class="col-6"><div class="input-group input-group-sm"><span class="input-group-text">−</span><input type="number" min="0" max="50" class="form-control" id="tg_pot_${i}" value="${t.pot}"><span class="input-group-text">poin</span></div></div></div>`;
+  }).join('');
+}
+function resetTingkat(){ renderTingkatRows(DEF_TINGKAT); }
 function openSettingShiftModal(){
   const c = getShiftCfg();
   document.getElementById('shiftRows').innerHTML = Object.keys(SHIFT_LABEL).map(k => `<div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">${SHIFT_LABEL[k]}</div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_in" value="${c[k].masuk}"></div><div class="col-4"><input type="time" class="form-control" id="sh_${k}_out" value="${c[k].pulang}"></div></div>`).join('');
   document.getElementById('shiftRowsSatpam').innerHTML = SHIFT_SATPAM.map(k => `<div class="row g-2 align-items-center mb-2"><div class="col-4 fw-semibold">Satpam ${SHIFT_LABEL[k]}</div><div class="col-4"><input type="time" class="form-control" id="sp_${k}_in" value="${c.satpam[k].masuk}"></div><div class="col-4"><input type="time" class="form-control" id="sp_${k}_out" value="${c.satpam[k].pulang}"></div></div>`).join('');
+  document.getElementById('nsg_in').value = c.nsGeser.masuk; document.getElementById('nsg_out').value = c.nsGeser.pulang;
+  NSG_BULAN = [...c.nsGeser.bulan]; renderNsgBulan();
+  renderTingkatRows(getTingkat());
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSettingShift')).show();
 }
 function simpanSettingShift(){
@@ -3846,9 +3932,21 @@ function simpanSettingShift(){
   Object.keys(SHIFT_LABEL).forEach(k => cfg[k] = { masuk: document.getElementById(`sh_${k}_in`).value || DEF_SHIFT[k].masuk, pulang: document.getElementById(`sh_${k}_out`).value || DEF_SHIFT[k].pulang });
   cfg.satpam = {};
   SHIFT_SATPAM.forEach(k => cfg.satpam[k] = { masuk: document.getElementById(`sp_${k}_in`).value || DEF_SATPAM[k].masuk, pulang: document.getElementById(`sp_${k}_out`).value || DEF_SATPAM[k].pulang });
+  cfg.nsGeser = { masuk: document.getElementById('nsg_in').value || DEF_NSGESER.masuk, pulang: document.getElementById('nsg_out').value || DEF_NSGESER.pulang, bulan: [...NSG_BULAN].sort() };
+  // poin bertingkat: validasi batas menit harus naik
+  const n = document.querySelectorAll('#tingkatRows [id^="tg_pot_"]').length, tg = [];
+  for (let i = 0; i < n; i++) {
+    const pot = +document.getElementById('tg_pot_' + i).value;
+    const maks = i === n - 1 ? null : +document.getElementById('tg_maks_' + i).value;
+    if (!(pot >= 0 && pot <= 50) || (maks !== null && !(maks > 0)) || (i > 0 && maks !== null && maks <= tg[i - 1].maks)) { alert('Poin bertingkat tidak valid: batas menit harus makin besar, pengurang 0–50 poin.'); return; }
+    tg.push({ maks, pot });
+  }
   DB.set('jamShift', cfg);
+  DB.set('poinTingkat', tg);
   bootstrap.Modal.getInstance(document.getElementById('modalSettingShift')).hide();
-  toast('✅ Jadwal shift disimpan. Berlaku untuk import berikutnya.');
+  addLog('Setting Shift', `NS Geser ${cfg.nsGeser.bulan.length} bulan, ${tg.length} tingkat poin`);
+  renderAbsensi();
+  toast('✅ Setting shift & poin disimpan. Tampilan Absensi, Kinerja & Payroll langsung memakai aturan baru.');
 }
 
 // ==================== VERIFIKASI SAKIT (UNIT KLINIK) ====================
@@ -3921,9 +4019,9 @@ function renderAbsensi(){
   const dept = document.getElementById('absDept').value;
   const st = document.getElementById('absStatus').value;
 
-  const kars = DB.get('karyawan', []);
-  const list = DB.get('absensi', []).filter(r => {
-    const k = kars.find(x => String(x.id) === String(r.karId)) || {};
+  const kars = DB.get('karyawan', []), karMap = new Map(kars.map(k => [String(k.id), k]));
+  const list = DB.get('absensi', []).map(r => absEfektif(r, karMap.get(String(r.karId)))).filter(r => {
+    const k = karMap.get(String(r.karId)) || {};
     const nama = r.nama || k.nama || '', nip = r.nip || k.nip || '', dp = r.dept || k.dept || '';
     const hay = `${nama} ${nip} ${dp}`.toLowerCase();
     return (!q || hay.includes(q)) && (!d1 || r.tgl >= d1) && (!d2 || r.tgl <= d2) && (!dept || dp === dept) && (!st || r.status === st);
@@ -3946,7 +4044,7 @@ function renderAbsensi(){
   const totalBaris = list.length, tampil = list.slice(0, 500);
 
   document.getElementById('tblAbsensi').innerHTML = tampil.length ? tampil.map(r => {
-    const k = kars.find(x => String(x.id) === String(r.karId)) || {};
+    const k = karMap.get(String(r.karId)) || {};
     return `<tr>
       <td>${tglID(r.tgl)}</td>
       <td><code>${esc(r.nip || k.nip || '-')}</code></td>
@@ -3957,8 +4055,8 @@ function renderAbsensi(){
       <td>${esc(r.durasi || hitungDurasi(r.jamIn, r.jamOut))}</td>
       <td>${r.telatMnt > 0 ? `<span class="text-danger fw-bold">${r.telatMnt} mnt</span>` : '-'}</td>
       <td>${r.cepatMnt > 0 ? `<span class="text-warning fw-bold">${r.cepatMnt} mnt</span>` : '-'}</td>
-      <td><span class="badge-soft ${badgeMap[r.status] || 'info'}">${esc(r.status)}</span></td>
-      <td class="small">${r.sh ? `<span class="badge text-bg-light border me-1">${SHIFT_LABEL[r.sh] || r.sh}</span>` : ''}${esc(r.ket || '-')}</td>
+      <td><span class="badge-soft ${badgeMap[r.status] || 'info'}">${esc(r.status)}</span>${r.poinMenit != null && r.poinMenit < 100 ? `<div class="text-muted" style="font-size:10.5px">poin ${r.poinMenit}</div>` : ''}</td>
+      <td class="small">${r.sh ? `<span class="badge text-bg-light border me-1">${r.geser ? 'NS Geser' : (SHIFT_LABEL[r.sh] || r.sh)}${r.diduga ? ' (diduga)' : ''}</span>` : ''}${esc(r.ket || '-')}${r.jadwal ? `<div class="text-muted" style="font-size:10.5px">Jadwal ${esc(r.jadwal)}</div>` : ''}</td>
       <td class="text-end text-nowrap">
         ${canE ? `<button class="btn btn-sm btn-outline-primary" onclick="openAbsensiModal(${r.id})"><i class="bi bi-pencil"></i></button>` : ''}
         ${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="hapusAbsensi(${r.id})"><i class="bi bi-trash"></i></button>` : ''}
@@ -3985,14 +4083,16 @@ function openAbsensiModal(id){
     const isManual = ['Sakit','Izin','Cuti','Alpa','Dinas Luar'].includes(r.status);
     document.getElementById('absStInput').value = isManual ? r.status : 'AUTO';
     document.getElementById('absJamIn').value = r.jamIn || '08:00';
-    document.getElementById('absJamOut').value = r.jamOut || '17:00';
+    document.getElementById('absJamOut').value = r.jamOut || '16:15';
+    document.getElementById('absJadwal').value = r.shAuto ? '' : (r.sh || '');
     document.getElementById('absKet').value = r.ket || '';
   } else {
     document.getElementById('modalAbsTitle').textContent = 'Input Kehadiran / Jam Absensi';
     document.getElementById('absTgl').value = todayStr();
     document.getElementById('absStInput').value = 'AUTO';
     document.getElementById('absJamIn').value = '08:00';
-    document.getElementById('absJamOut').value = '17:00';
+    document.getElementById('absJamOut').value = '16:15';
+    document.getElementById('absJadwal').value = '';
     document.getElementById('absKet').value = '';
   }
   toggleJamAbsensiInput();
@@ -4010,9 +4110,10 @@ function simpanAbsensi(){
   if (!karId || !tgl){ alert('Karyawan dan tanggal wajib diisi!'); return; }
 
   const k = DB.get('karyawan', []).find(x => x.id === karId) || {};
-  const m = hitungMetrikAbsensi(jamIn, jamOut, mode);
+  const jadwalPilih = document.getElementById('absJadwal').value;
+  const m = hitungMetrikAbsensi(jamIn, jamOut, mode, k, tgl, jadwalPilih);
   const list = DB.get('absensi', []);
-  const obj = { id: id ? +id : uid(), karId, nip: k.nip, nama: k.nama, dept: k.dept, tgl, jamIn, jamOut, durasi: m.durasi, telatMnt: m.telatMnt, cepatMnt: m.cepatMnt, status: m.status, ket };
+  const obj = { id: id ? +id : uid(), karId, nip: k.nip, nama: k.nama, dept: k.dept, tgl, jamIn, jamOut, durasi: m.durasi, telatMnt: m.telatMnt, cepatMnt: m.cepatMnt, status: m.status, ket, sh: m.sh || '', shAuto: !!m.diduga };
 
   if (id){
     const idx = list.findIndex(x => String(x.id) === String(id));
@@ -4091,8 +4192,8 @@ function prosesImportAbsensi(){
     const k = kars.find(x => x.nip === nip);
     if (!k || !tgl){ skip++; return; }
 
-    const m = hitungMetrikAbsensi(jamIn, jamOut, manualSt);
-    const obj = { id: uid(), karId: k.id, nip: k.nip, nama: k.nama, dept: k.dept, tgl, jamIn, jamOut, durasi: m.durasi, telatMnt: m.telatMnt, cepatMnt: m.cepatMnt, status: m.status, ket };
+    const m = hitungMetrikAbsensi(jamIn, jamOut, manualSt, k, tgl, normJadwal(r.Jadwal || r.jadwal || r.Shift || r.shift));
+    const obj = { id: uid(), karId: k.id, nip: k.nip, nama: k.nama, dept: k.dept, tgl, jamIn, jamOut, durasi: m.durasi, telatMnt: m.telatMnt, cepatMnt: m.cepatMnt, status: m.status, ket, sh: m.sh || '', shAuto: !!m.diduga };
     const idx = list.findIndex(x => String(x.karId) === String(k.id) && x.tgl === tgl);
     if (idx >= 0) list[idx] = obj; else list.push(obj);
     ok++;
@@ -4111,23 +4212,43 @@ function downloadTemplateAbsensiXLS(){
   const sampleNip = kars[0] ? kars[0].nip : '2460-0001';
   const sampleNama = kars[0] ? kars[0].nama : 'Budi Santoso';
   const ws = XLSX.utils.json_to_sheet([
-    { NIP: sampleNip, Nama: sampleNama, Tanggal: todayStr(), Jam_Masuk: '07:55', Jam_Pulang: '17:05', Keterangan: 'Shift Pagi' },
-    { NIP: sampleNip, Nama: sampleNama, Tanggal: '2026-12-01', Jam_Masuk: '08:25', Jam_Pulang: '17:00', Keterangan: 'Terlambat macet' }
+    { NIP: sampleNip, Nama: sampleNama, Tanggal: todayStr(), Jam_Masuk: '07:46', Jam_Pulang: '16:00', Jadwal: 'NS', Keterangan: 'Non-Shift' },
+    { NIP: sampleNip, Nama: sampleNama, Tanggal: '2026-12-01', Jam_Masuk: '08:25', Jam_Pulang: '16:15', Jadwal: 'NS', Keterangan: 'Terlambat macet' }
   ]);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Upload_Jam_Absensi');
   XLSX.writeFile(wb, 'Template_Upload_Jam_Absensi.xlsx');
 }
 function exportAbsensiXLS(){
-  const rows = DB.get('absensi', []).map(r => ({
+  const karMap = new Map(DB.get('karyawan', []).map(k => [String(k.id), k]));
+  const rows = DB.get('absensi', []).map(r0 => absEfektif(r0, karMap.get(String(r0.karId)))).map(r => ({
     Tanggal: r.tgl, NIP: r.nip, Nama: r.nama, Departemen: r.dept,
-    Jam_Masuk: r.jamIn, Jam_Pulang: r.jamOut, Durasi: r.durasi,
-    Terlambat_Menit: r.telatMnt, Pulang_Cepat_Menit: r.cepatMnt, Status: r.status, Keterangan: r.ket
+    Jadwal: r.sh ? ((r.geser ? 'NS Geser' : (SHIFT_LABEL[r.sh] || r.sh)) + (r.jadwal ? ' ' + r.jadwal : '')) : '',
+    Jam_Masuk: r.jamIn, Jam_Pulang: r.jamOut, Durasi: r.durasi || hitungDurasi(r.jamIn, r.jamOut),
+    Terlambat_Menit: r.telatMnt, Pulang_Cepat_Menit: r.cepatMnt, Status: r.status, Poin_Hari: r.poinMenit ?? '', Keterangan: r.ket
   }));
   const ws = XLSX.utils.json_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Rekap_Kehadiran');
   XLSX.writeFile(wb, `Rekap_Kehadiran_${todayStr()}.xlsx`);
+}
+function hitungUlangAbsensi(){
+  if (!canAccess('absensi', 'e')) { toast('⛔ Anda tidak memiliki hak mengubah data absensi.'); return; }
+  if (!confirm('Hitung ulang status & selisih menit seluruh data absensi berbasis jam scan sesuai jadwal shift, jadwal satpam, NS Geser saat ini?\n\nData tanpa jadwal akan diberi jadwal "diduga" dari jam scan.')) return;
+  const karMap = new Map(DB.get('karyawan', []).map(k => [String(k.id), k])), list = DB.get('absensi', []);
+  let ubah = 0, tebak = 0;
+  list.forEach(r => {
+    const e = absEfektif(r, karMap.get(String(r.karId)));
+    if (e.poinMenit == null) return;
+    const beda = e.status !== r.status || e.telatMnt !== (r.telatMnt || 0) || e.cepatMnt !== (r.cepatMnt || 0) || !r.sh;
+    if (!beda) return;
+    if (!r.sh) { r.sh = e.sh; r.shAuto = true; tebak++; }
+    r.status = e.status; r.telatMnt = e.telatMnt; r.cepatMnt = e.cepatMnt; ubah++;
+  });
+  try { DB.set('absensi', list); } catch (err) { alert('Gagal menyimpan: ' + err.message); return; }
+  addLog('Hitung Ulang Absensi', `${ubah} baris diperbarui, ${tebak} diberi jadwal diduga`);
+  renderAbsensi();
+  alert(`Hitung ulang selesai.\n\nBaris diperbarui: ${ubah}\nJadwal diduga dari jam scan: ${tebak}`);
 }
 function openSettingJamModal(){
   const cfg = DB.get('jamKerja', { masuk:'08:00', pulang:'17:00', toleransi:15 });
@@ -5248,14 +5369,11 @@ function hitungSkorPeriode(mode, bulan){
     const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
     let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0;
     abs.forEach(r => {
-      let st = String(r.status || '');
-      // Nilai ulang dari jam scan agar data lama ikut aturan tanpa toleransi
-      if (['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'].includes(st) && (r.jamIn || r.jamOut)){
-        st = (r.sh ? hitungAbsensiShift(r.sh, adalahSatpam(a), r.jamIn, r.jamOut)
-                   : hitungMetrikAbsensi(r.jamIn, r.jamOut, 'AUTO')).status;
-      }
+      // Nilai ulang dari jam scan + jadwal (shift / satpam / NS Geser); poin terlambat/pulang cepat bertingkat
+      const e = absEfektif(r, a);
+      const st = String(e.status || '');
       if (st === 'Cuti'){ cuti++; return; }
-      const p = st.startsWith('Sakit') ? POIN.Sakit : POIN[st];
+      const p = e.poinMenit != null ? e.poinMenit : (st.startsWith('Sakit') ? POIN.Sakit : POIN[st]);
       if (p === undefined) return;
       poin += p; dinilai++;
       if (st === 'Hadir' || st === 'Dinas Luar') hadirTepat++;
@@ -5794,7 +5912,7 @@ function generatePayrollPeriode(group){
     }
 
     const m = masterMap[a.id] || getDefaultMasterUpah(a, group);
-    const empAbs = absAll.filter(x => String(x.karId) === String(a.id));
+    const empAbs = absAll.filter(x => String(x.karId) === String(a.id)).map(x => absEfektif(x, a));
     const hadir = empAbs.filter(x => STATUS_HADIR.includes(x.status)).length;
     const telat = empAbs.filter(x => (x.status || '').includes('Terlambat') || (x.status || '').includes('Telat')).length;
     const alpa = empAbs.filter(x => x.status === 'Alpa').length;
