@@ -55,15 +55,34 @@ const SYNC = (function(){
   };
   const catat = (k, v) => localStorage.setItem(APP_PREFIX + '__base_' + k, JSON.stringify(Object.fromEntries([...peta(k, v)].map(([i, x]) => [i, sidik(x)]))));
   function gabung(k, lokal, cloud){
-    const L = peta(k, lokal), C = peta(k, cloud), B = JSON.parse(localStorage.getItem(APP_PREFIX + '__base_' + k) || '{}');
-    const hasil = new Map();
-    new Set([...L.keys(), ...C.keys()]).forEach(i => {
-      const l = sidik(L.get(i)), c = sidik(C.get(i)), b = B[i] || '';
-      // pakai lokal hanya bila cloud tidak berubah sejak sinkron terakhir; bentrok = cloud menang
-      const v = (c === b && l !== b) ? L.get(i) : C.get(i);
+    const L = peta(k, lokal), C = peta(k, cloud);
+    let B = {}; try { B = JSON.parse(localStorage.getItem(APP_PREFIX + '__base_' + k) || '{}') || {}; } catch(_) {}
+    const hasil = new Map(), konflik = [];
+    const semua = new Set([...L.keys(), ...C.keys(), ...Object.keys(B)]);
+    semua.forEach(i => {
+      const adaL = L.has(i), adaC = C.has(i), l = sidik(L.get(i)), c = sidik(C.get(i)), b = B[i] || '';
+      let v, simpan = false;
+      if (!b) { // baris baru di salah satu perangkat: pertahankan keduanya
+        if (adaL && adaC) { v = c === l ? C.get(i) : C.get(i); if (c !== l) konflik.push({key:k,id:i,local:L.get(i),cloud:C.get(i),at:new Date().toISOString()}); }
+        else if (adaL) v = L.get(i); else if (adaC) v = C.get(i);
+      } else if (adaL && adaC) {
+        if (l === c) v = C.get(i);
+        else if (l === b) v = C.get(i);       // hanya cloud berubah
+        else if (c === b) v = L.get(i);       // hanya lokal berubah
+        else { v = C.get(i); konflik.push({key:k,id:i,local:L.get(i),cloud:C.get(i),at:new Date().toISOString()}); }
+      } else if (adaL && !adaC) {
+        if (l !== b) v = L.get(i);            // cloud menghapus, lokal mengubah: pertahankan lokal
+        // jika lokal tidak berubah, hormati penghapusan cloud
+      } else if (!adaL && adaC) {
+        if (c !== b) v = C.get(i);            // lokal menghapus, cloud mengubah: pertahankan cloud
+        // jika cloud tidak berubah, hormati penghapusan lokal
+      }
       if (v !== undefined) hasil.set(i, v);
     });
-    if (Array.isArray(cloud)) return hasil.has('*') ? hasil.get('*') : [...hasil.values()];
+    if (konflik.length) {
+      try { const key=APP_PREFIX+'__conflicts'; const old=JSON.parse(localStorage.getItem(key)||'[]'); localStorage.setItem(key,JSON.stringify(old.concat(konflik).slice(-500))); } catch(_) {}
+    }
+    if (Array.isArray(cloud) || Array.isArray(lokal)) return hasil.has('*') ? hasil.get('*') : [...hasil.values()];
     return hasil.has('*') ? hasil.get('*') : Object.fromEntries(hasil);
   }
 
@@ -120,12 +139,25 @@ const SYNC = (function(){
       const tertunda = antrean();
       data.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
-        if (!tertunda.includes(k)) { localStorage.setItem(r.key, JSON.stringify(r.value)); catat(k, r.value); }
+        if (!tertunda.includes(k)) {
+          const raw = localStorage.getItem(r.key);
+          let nilai = r.value;
+          if (raw !== null) {
+            try { nilai = gabung(k, JSON.parse(raw), r.value); } catch(_) {}
+          }
+          localStorage.setItem(r.key, JSON.stringify(nilai));
+          // Sidik dasar harus merekam versi cloud, bukan hasil gabungan.
+          catat(k, r.value);
+          if (sidik(nilai) !== sidik(r.value)) {
+            const a=antrean(); if(!a.includes(k)) a.push(k); simpanAntrean(a);
+          }
+        }
       });
-      if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
-          .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
-      }
+      const cloudKeys = new Set(data.map(r => r.key.slice(APP_PREFIX.length)));
+      // Pertahankan kunci yang hanya ada di perangkat ini; jangan biarkan data lokal yatim.
+      const lokalKeys = Object.keys(localStorage).filter(x => x.startsWith(APP_PREFIX) && !x.startsWith(APP_PREFIX+'__') && !['remember_user'].includes(x.slice(APP_PREFIX.length))).map(x => x.slice(APP_PREFIX.length));
+      const lokalSaja = lokalKeys.filter(k => !cloudKeys.has(k));
+      if (lokalSaja.length) simpanAntrean([...new Set([...antrean(), ...lokalSaja])]);
       cloudSiap = true; localStorage.setItem(PERNAH, '1');
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
@@ -4922,22 +4954,64 @@ function simpanGantiPass(){
 }
 
 function backupJSON(){
-  const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
-  a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
+  try {
+    const data = {};
+    Object.keys(localStorage).filter(k => k.startsWith(APP_PREFIX) && !k.startsWith(APP_PREFIX + '__') && !k.endsWith('remember_user'))
+      .forEach(k => { try { data[k.slice(APP_PREFIX.length)] = JSON.parse(localStorage.getItem(k)); } catch(_) {} });
+    const paket = { app:'HRIS PRO', schemaVersion:2, exportedAt:new Date().toISOString(), data };
+    const blob = new Blob([JSON.stringify(paket, null, 2)], {type:'application/json'});
+    const url = URL.createObjectURL(blob), a = document.createElement('a');
+    a.href = url; a.download = `Backup_HRIS_${todayStr()}.json`; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+    toast('✅ Backup berhasil dibuat (' + Object.keys(data).length + ' kelompok data).');
+  } catch(err) { alert('Gagal membuat backup: ' + err.message); }
+}
+function gabungRestore(lama, baru){
+  if (Array.isArray(lama) && Array.isArray(baru)) {
+    const out = lama.slice(), idx = new Map();
+    out.forEach((x,i) => { if (x && x.id !== undefined) idx.set(String(x.id),i); });
+    baru.forEach(x => {
+      if (x && x.id !== undefined && idx.has(String(x.id))) out[idx.get(String(x.id))] = x;
+      else { out.push(x); if (x && x.id !== undefined) idx.set(String(x.id),out.length-1); }
+    });
+    return out;
+  }
+  if (lama && baru && typeof lama === 'object' && typeof baru === 'object' && !Array.isArray(lama) && !Array.isArray(baru)) return Object.assign({},lama,baru);
+  return baru;
 }
 function restoreJSON(e){
-  const f = e.target.files[0]; if (!f) return;
+  const input = e.target, f = input.files && input.files[0]; if (!f) return;
+  if (!confirm('Restore akan menggabungkan data backup dengan data pada perangkat ini. Data lokal yang tidak ada di backup tetap dipertahankan. Lanjutkan?')) { input.value=''; return; }
   const r = new FileReader();
   r.onload = ev => {
     try {
-      const data = JSON.parse(ev.target.result);
-      Object.entries(data).forEach(([k, v]) => { if (v !== null) DB.set(k, v); });
-      alert('Restore database berhasil! Halaman akan dimuat ulang.'); location.reload();
-    } catch(err){ alert('File backup JSON tidak valid.'); }
+      const paket = JSON.parse(ev.target.result);
+      const data = paket && paket.data && typeof paket.data === 'object' ? paket.data : paket;
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Struktur JSON tidak dikenali.');
+      const valid = Object.entries(data).filter(([k,v]) => /^[a-zA-Z0-9_-]{1,80}$/.test(k) && v !== undefined);
+      if (!valid.length) throw new Error('Tidak ada kelompok data yang valid.');
+      const sebelum = {};
+      valid.forEach(([k]) => { const raw=localStorage.getItem(APP_PREFIX+k); sebelum[k]=raw; });
+      try {
+        valid.forEach(([k,v]) => {
+          const raw=localStorage.getItem(APP_PREFIX+k); let lama=null;
+          try { lama=raw===null?null:JSON.parse(raw); } catch(_) {}
+          const hasil=raw===null?v:gabungRestore(lama,v);
+          localStorage.setItem(APP_PREFIX+k,JSON.stringify(hasil));
+        });
+      } catch(err) {
+        Object.entries(sebelum).forEach(([k,v]) => { if(v===null)localStorage.removeItem(APP_PREFIX+k); else localStorage.setItem(APP_PREFIX+k,v); });
+        throw err;
+      }
+      const antre = (()=>{try{return JSON.parse(localStorage.getItem(APP_PREFIX+'__outbox'))||[]}catch(_){return[]}})();
+      valid.forEach(([k])=>{if(!antre.includes(k))antre.push(k)});
+      localStorage.setItem(APP_PREFIX+'__outbox',JSON.stringify(antre));
+      alert(`Restore dan penggabungan berhasil. ${valid.length} kelompok data diproses. Halaman akan dimuat ulang.`);
+      location.reload();
+    } catch(err){ alert('Restore gagal: '+err.message+'\nFile tidak diubah.'); }
+    finally { input.value=''; }
   };
+  r.onerror=()=>{alert('File backup tidak dapat dibaca.');input.value='';};
   r.readAsText(f);
 }
 function resetSemuaData(){
