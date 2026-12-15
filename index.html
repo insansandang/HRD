@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.10.0';
+const APP_VER = '2.11.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -5907,7 +5907,7 @@ function pindahkanPengawasPromosi(){
   if (!canAccess('payroll_jabatan', 'e') && !canAccess('payroll_operator', 'e')) return;
   const kars = DB.get('karyawan', []), runs = DB.get('payroll_runs', []); let n = 0;
   runs.forEach(r => {
-    if (r.group !== 'jabatan') return;
+    if (r.group !== 'jabatan' || r.impor || r.x) return;   // data Excel tidak dipindahkan
     const k = kars.find(x => String(x.id) === String(r.karId)) || kars.find(x => orangSama(x, r));
     if (!pengawasPromosi(k ? k.jabatan : r.jabatan)) return;
     if (runs.some(o => o !== r && o.group === 'operator' && o.periode === r.periode && orangSama(o, r))) return;
@@ -5923,9 +5923,22 @@ function isOperatorEmp(a){
   return jab.includes('operator') || st.includes('harian');
 }
 
+// Kelompok menurut file Excel upah (periode terbaru). Belum pernah diupload → null.
+function kelompokExcel(){
+  const peta = new Map();
+  DB.get('payroll_runs', []).filter(r => (r.impor || r.x) && r.karId != null).forEach(r => {
+    const id = String(r.karId), c = peta.get(id);
+    if (!c || r.periode > c.periode) peta.set(id, { periode:r.periode, groups:new Set([r.group]) });
+    else if (r.periode === c.periode) c.groups.add(r.group);
+  });
+  return peta;
+}
 function getPayrollEmployeesByGroup(group){
+  const excel = kelompokExcel();
   return DB.get('karyawan', []).filter(a => {
     if (a.status !== 'aktif') return false;
+    const x = excel.get(String(a.id));
+    if (x) return x.groups.has(group);
     return group === 'operator' ? isOperatorEmp(a) : !isOperatorEmp(a);
   }).sort((a,b) => (a.nama||'').localeCompare(b.nama||''));
 }
@@ -6863,6 +6876,16 @@ window.imporUpah = async function(input, group){
       if (i >= 0) runs[i] = o; else runs.push(o);
       masuk++;
     });
+    // File Excel menentukan kelompok: hapus slip ganda orang yang sama di kelompok sebelah
+    const baru = runs.filter(r => r.group === group && r.impor);
+    let dobel = 0;
+    for (let i = runs.length - 1; i >= 0; i--) {
+      const o = runs[i];
+      if (o.group === group) continue;
+      if (baru.some(n => n.periode === o.periode && orangSama(n, o) &&
+          (!(o.impor || o.x) || (o.gajiBersih === n.gajiBersih && o.totalPendapatan === n.totalPendapatan)))) { runs.splice(i, 1); dobel++; }
+    }
+    if (dobel) addLog('Rapikan Slip Ganda', `${dobel} slip di kelompok selain ${group} dihapus`);
     DB.set('payroll_runs', runs);
     addLog('Impor Excel Upah ' + group, `${periode}: ${masuk} slip${rilis ? ' (dirilis)' : ''}`);
     await SYNC.flush();
