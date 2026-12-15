@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.6.1';
+const APP_VER = '2.7.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -812,6 +812,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="panel-head">
           <h6><i class="bi bi-person-badge me-1"></i> Profil &amp; Info Cuti Saya</h6>
           <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-sm btn-outline-primary fw-bold" onclick="openModalGantiPass()"><i class="bi bi-key-fill me-1"></i> Ganti Password</button>
             <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Terbaik</button>
             <button class="btn btn-sm btn-outline-primary" onclick="cetakKartu(currentUser.karyawanId)"><i class="bi bi-person-vcard me-1"></i> Cetak ID Card</button>
             <button class="btn btn-sm btn-primary-c" onclick="cetakProfil(currentUser.karyawanId)"><i class="bi bi-printer me-1"></i> Cetak Profil</button>
@@ -2141,21 +2142,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 </div>
 
 <!-- ==================== MODAL WAJIB GANTI PASSWORD (LOGIN PERTAMA) ==================== -->
-<div class="modal fade" id="modalPassAwal" tabindex="-1" data-bs-backdrop="static" data-bs-keyboard="false">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-shield-lock-fill me-2 text-warning"></i>Buat Password Baru</h5></div>
-      <div class="modal-body">
-        <div class="alert alert-warning py-2 small mb-3">Anda masuk menggunakan <b>password awal</b>. Demi keamanan akun dan slip gaji Anda, silakan buat password baru sebelum melanjutkan.</div>
-        <div class="mb-3"><label class="form-label">Password Baru</label><input type="password" class="form-control" id="paBaru" autocomplete="new-password" placeholder="Minimal 6 karakter"></div>
-        <div class="mb-2"><label class="form-label">Ulangi Password Baru</label><input type="password" class="form-control" id="paKonf" autocomplete="new-password" onkeydown="if(event.key==='Enter')simpanPassAwal()"></div>
-        <div class="form-check small mt-2"><input class="form-check-input" type="checkbox" id="paLihat" onchange="['paBaru','paKonf'].forEach(i=>document.getElementById(i).type=this.checked?'text':'password')"><label class="form-check-label" for="paLihat">Tampilkan password</label></div>
-        <div class="text-danger small mt-2 d-none" id="paErr"></div>
-      </div>
-      <div class="modal-footer justify-content-between"><button class="btn btn-outline-secondary btn-sm" onclick="logoutTanpaKonfirmasi()">Keluar</button><button class="btn btn-primary-c" onclick="simpanPassAwal()"><i class="bi bi-check2-circle me-1"></i> Simpan Password</button></div>
-    </div>
-  </div>
-</div>
+
 
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script>
@@ -2732,7 +2719,7 @@ function bootApp(){
   // admin: akun karyawan dibuat/diselaraskan otomatis dari Data Profil Karyawan
   if (canAccess('users', 'c')) setTimeout(() => { try { syncUserKaryawan(true); } catch(e) {} }, 800);
   if (canAccess('master', 'c')) setTimeout(() => { try { sinkronMasterDariKaryawan(); } catch(e) {} }, 1200);
-  if (perluGantiPass(currentUser)) bukaPassAwal(); else popupAwalLogin();
+  popupAwalLogin();
 }
 
 function popupAwalLogin(){
@@ -2742,34 +2729,6 @@ function popupAwalLogin(){
   if (isKar) setTimeout(() => bukaPopupPengumuman(pendingCnt > 0 ? null : () => openBestKaryawanPopup(false)), 450);
 }
 
-// ===== WAJIB GANTI PASSWORD SAAT LOGIN PERTAMA (masih memakai password awal) =====
-function perluGantiPass(u){ return !!u && (u.wajibGanti === true || u.password === PASS_LAMA); }
-function bukaPassAwal(){
-  ['paBaru','paKonf'].forEach(i => { const e = document.getElementById(i); e.value = ''; e.type = 'password'; });
-  document.getElementById('paLihat').checked = false;
-  document.getElementById('paErr').classList.add('d-none');
-  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalPassAwal')).show();
-  setTimeout(() => document.getElementById('paBaru').focus(), 400);
-}
-function simpanPassAwal(){
-  const b = document.getElementById('paBaru').value, k = document.getElementById('paKonf').value, err = document.getElementById('paErr');
-  const salah = m => { err.textContent = m; err.classList.remove('d-none'); };
-  if (b.length < 6) return salah('Password baru minimal 6 karakter.');
-  const kSaya = DB.get('karyawan', []).find(k => String(k.id) === String(currentUser.karyawanId));
-  if (b === PASS_LAMA || (kSaya && b === nikKtp(kSaya.nik))) return salah('Password baru tidak boleh sama dengan NIK atau password lama.');
-  if (b !== k) return salah('Ulangi password tidak sama.');
-  const users = DB.get('users', []);
-  const u = users.find(x => x.id === currentUser.id);
-  if (!u) return salah('Akun tidak ditemukan. Silakan login ulang.');
-  u.password = b; delete u.wajibGanti; u.passDiganti = new Date().toISOString();
-  currentUser = u;
-  DB.set('users', users);
-  sessionStorage.setItem(APP_PREFIX + 'session', JSON.stringify(u));
-  addLog('Ganti Password', 'Password awal diganti saat login pertama');
-  bootstrap.Modal.getInstance(document.getElementById('modalPassAwal')).hide();
-  toast('✅ Password berhasil dibuat. Gunakan password baru ini untuk login berikutnya.');
-  setTimeout(popupAwalLogin, 500);
-}
 function logoutTanpaKonfirmasi(){
   sessionStorage.removeItem(APP_PREFIX + 'session');
   location.reload();
@@ -3755,13 +3714,29 @@ function tebakShift(jamIn, jamOut, satpam, tgl){
   });
   return best;
 }
+// Tercatat/terduga Non-Shift, tetapi kedua jam scan jelas mengikuti jadwal shift lain
+// (mis. 07:00–14:55 = jadwal 07:00–15:00, pulang cepat 5 menit, bukan 80 menit).
+function jadwalSesuaiScan(jamIn, jamOut, tgl){
+  const cfg = getShiftCfg(), mIn = timeToMin(jamIn), mOut = timeToMin(jamOut);
+  if (mIn === null || mOut === null) return null;
+  const sirk = (a, b) => { const d = Math.abs(a - b) % 1440; return Math.min(d, 1440 - d); };
+  if (sirk(mIn, timeToMin(jadwalShift(cfg, 'nonshift', false, tgl).masuk)) < 45) return null;
+  let best = null, bd = Infinity;
+  ['pagi','siang','malam'].forEach(k => [cfg[k], cfg.satpam[k]].forEach(j => {
+    const a = sirk(mIn, timeToMin(j.masuk)), b = sirk(mOut, timeToMin(j.pulang));
+    if (a <= 30 && b <= 60 && a + b < bd) { bd = a + b; best = { sh:k, jadwal:j }; }
+  }));
+  return best;
+}
 function nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey){
   const satpam = adalahSatpam(kar); let sh = shiftKey, diduga = false;
   // Untuk jadwal variabel, abaikan kode shift tetap dari impor/manual dan pilih jadwal
   // yang paling dekat dengan kedua jam scan agar penilaian mengikuti shift aktual hari itu.
   if (jadwalVariabel(kar)) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
   else if (!sh || !SHIFT_LABEL[sh]) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
-  return Object.assign({ sh, diduga }, hitungAbsensiShift(sh, satpam, jamIn, jamOut, tgl));
+  const lain = (sh === 'nonshift' || diduga) ? jadwalSesuaiScan(jamIn, jamOut, tgl) : null;
+  if (lain) { sh = lain.sh; diduga = true; }
+  return Object.assign({ sh, diduga }, hitungAbsensiShift(sh, satpam, jamIn, jamOut, tgl, lain && lain.jadwal));
 }
 // Nilai efektif sebuah baris absensi (status, menit, poin) dari jam scan + jadwal yang berlaku
 function absEfektif(r, kar){
@@ -3784,8 +3759,8 @@ function hitungDurasi(jamIn, jamOut){
 }
 // Hitung status berdasarkan jadwal shift (shift malam lintas hari, jadwal satpam, NS Geser).
 // Datang lebih cepat / pulang lebih lama TIDAK dihitung; hanya terlambat & pulang cepat.
-function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut, tgl){
-  const sh = jadwalShift(getShiftCfg(), shiftKey, satpam, tgl);
+function hitungAbsensiShift(shiftKey, satpam, jamIn, jamOut, tgl, khusus){
+  const sh = khusus || jadwalShift(getShiftCfg(), shiftKey, satpam, tgl);
   const tol = 0; // tanpa toleransi masuk maupun pulang
   const sIn = timeToMin(sh.masuk); let sOut = timeToMin(sh.pulang);
   if (sOut <= sIn) sOut += 1440;
