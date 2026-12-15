@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.15.0';
+const APP_VER = '2.16.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -2616,6 +2616,9 @@ function getRolePerms(roleName){
 function canAccess(menuId, action = 'v'){
   if (!currentUser) return false;
   if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya','kesehatansaya','kesehatantim'].includes(menuId);
+  // Role Klinik wajib selalu dapat membuka Administrasi Kesehatan dan memverifikasi data,
+  // termasuk bila matriks otoritas lama di browser/cloud belum memiliki permission terbaru.
+  if (currentUser.role === 'Klinik' && menuId === 'kesehatan') return ['v','c','e','d'].includes(action);
   let perms = getRolePerms(currentUser.role);
   if (perms[menuId] === undefined && !_rolesDiperiksa[menuId]) {
     // data role (mis. hasil sinkron cloud) belum punya entri menu ini → lengkapi lalu cek ulang
@@ -3664,7 +3667,7 @@ function simpanKartu(btn){
 
 // ==================== PERBESAR FOTO ====================
 document.addEventListener('click', e => {
-  const img = e.target.closest('img'); if (!img || img.closest('#fotoBesar')) return;
+  const img = e.target.closest('img'); if (!img || img.closest('#fotoBesar') || img.closest('#loginPage')) return;
   const src = img.getAttribute('src');
   if (!src || !DB.get('karyawan', []).some(k => k.foto === src)) return;
   e.preventDefault(); e.stopPropagation();
@@ -4520,7 +4523,7 @@ function kesRenderCek(){
 function kesRenderVerifikasi(){
   if (!kesBolehEdit('v')) return;
   const km = kesKarMap(), status = kesV('kesVerifStatus'), q = kesV('kesVerifCari').toLowerCase();
-  const list = DB.get('kes_cek', []).filter(c => c.sumber === 'mandiri' || c.verifStatus)
+  const list = DB.get('kes_cek', []).filter(c => c.sumber !== 'klinik' && (c.sumber === 'mandiri' || !c.sumber || c.verifStatus))
     .filter(c => (c.verifStatus || 'pending') === (status || (c.verifStatus || 'pending')) || !status)
     .filter(c => { const k = km.get(String(c.karId)) || {}; return !q || (String(k.nama||'')+' '+String(k.nip||'')).toLowerCase().includes(q); })
     .sort((a,b) => String(b.at||b.tgl).localeCompare(String(a.at||a.tgl)));
@@ -4529,11 +4532,11 @@ function kesRenderVerifikasi(){
     kesKartu('bi-hourglass-split','Menunggu',n('pending'))+
     kesKartu('bi-shield-check','Terverifikasi',n('verified'))+
     kesKartu('bi-exclamation-circle','Perlu Perbaikan',n('revision'));
-  document.getElementById('kesVerifTable').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal Input</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Periode</th><th>Status</th><th>Verifikator / Catatan</th><th>Aksi</th></tr></thead><tbody>${list.map(c=>{
+  document.getElementById('kesVerifTable').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal Input</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Periode</th><th>Data Pemeriksaan</th><th>Status</th><th>Verifikator / Catatan</th><th>Aksi</th></tr></thead><tbody>${list.map(c=>{
     const k=km.get(String(c.karId))||{}, st=c.verifStatus||'pending';
     const badge=st==='verified'?'<span class="badge-soft active">Terverifikasi</span>':st==='revision'?'<span class="badge-soft rej">Perlu Perbaikan</span>':'<span class="badge-soft pending">Menunggu Verifikasi</span>';
-    return `<tr><td>${tglID(c.at||c.tgl)}</td><td>${esc(k.nip||'-')}</td><td>${esc(k.nama||'-')}</td><td>${esc(k.dept||'-')}</td><td>${esc(kesPeriodeLabel(c.periode))}</td><td>${badge}</td><td><b>${esc(c.verifBy||'-')}</b><div class="small text-muted">${esc(c.verifCatatan||'-')}</div></td><td class="text-nowrap">${st!=='verified'?`<button class="btn btn-sm btn-success" onclick="kesSetVerifikasi('${esc(c.id)}','verified')"><i class="bi bi-check-lg"></i> Verifikasi</button> `:''}<button class="btn btn-sm btn-outline-warning" onclick="kesSetVerifikasi('${esc(c.id)}','revision')">Perlu Perbaikan</button></td></tr>`;
-  }).join('')||'<tr><td colspan="8" class="text-center text-muted">Belum ada data yang perlu ditampilkan.</td></tr>'}</tbody></table></div>`;
+    return `<tr><td>${tglID(c.at||c.tgl)}</td><td>${esc(k.nip||'-')}</td><td>${esc(k.nama||'-')}</td><td>${esc(k.dept||'-')}</td><td>${esc(kesPeriodeLabel(c.periode||kesPeriode(c.tgl)))}</td><td class="small">TB ${esc(c.tb??'-')} cm · BB ${esc(c.bb??'-')} kg · IMT ${esc(kesImt(c)??'-')}<br>Tensi ${esc(kesTensi(c))} · GDP ${esc(c.gdp??'-')} · Kolesterol ${esc(c.kol??'-')}<br>Lingkar perut ${esc(c.lp??'-')} · SpO₂ ${esc(c.sat??'-')} · Gol. darah ${esc(c.golDarah||'-')}</td><td>${badge}</td><td><b>${esc(c.verifBy||'-')}</b><div class="small text-muted">${esc(c.verifCatatan||'-')}</div></td><td class="text-nowrap">${st!=='verified'?`<button class="btn btn-sm btn-success" onclick="kesSetVerifikasi('${esc(c.id)}','verified')"><i class="bi bi-check-lg"></i> Verifikasi</button> `:''}<button class="btn btn-sm btn-outline-warning" onclick="kesSetVerifikasi('${esc(c.id)}','revision')">Perlu Perbaikan</button></td></tr>`;
+  }).join('')||'<tr><td colspan="9" class="text-center text-muted">Belum ada data kesehatan karyawan yang perlu ditampilkan.</td></tr>'}</tbody></table></div>`;
 }
 function kesSetVerifikasi(id, status){
   if (!kesBolehEdit('e')) return toast('⛔ Hanya tenaga kesehatan Klinik yang dapat memverifikasi.');
