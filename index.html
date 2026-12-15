@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.12.0';
+const APP_VER = '2.13.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -4120,14 +4120,6 @@ function kesParseTgl(v){
 }
 function kesImt(c){ return c.tb && c.bb ? +(c.bb / Math.pow(c.tb / 100, 2)).toFixed(1) : null; }
 // Penanda hanya sebagai pengingat, bukan diagnosis
-function kesPenanda(c){
-  const r = [], imt = kesImt(c);
-  if (imt !== null){ if (imt < 18.5) r.push('IMT kurang'); else if (imt >= 30) r.push('IMT obesitas'); else if (imt >= 25) r.push('IMT berlebih'); }
-  if (c.sis && c.dia){ if (c.sis >= 140 || c.dia >= 90) r.push('Tensi tinggi'); else if (c.sis < 90 || c.dia < 60) r.push('Tensi rendah'); }
-  if (c.sat && c.sat < 95) r.push('Saturasi rendah');
-  return r;
-}
-const kesBadge = c => { const p = kesPenanda(c); return p.length ? p.map(x => `<span class="badge-soft pending">${x}</span>`).join(' ') : '<span class="badge-soft active">Tanpa penanda</span>'; };
 const kesTensi = c => c.sis && c.dia ? `${c.sis}/${c.dia}` : '-';
 
 function kesModal(id, judul, isi, aksi, besar){
@@ -4142,10 +4134,6 @@ const kesKartu = (ico, l, v, sub) => `<div class="col-6 col-md-3"><div class="st
 function kesTabelSurat(list, full){
   if (!list.length) return '<div class="text-muted small p-3">Belum ada data.</div>';
   return `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No. Surat</th>${full ? '<th>Jenis Sakit</th><th>Obat</th>' : ''}<th class="text-center">Hari</th><th>Sumber</th></tr></thead><tbody>${list.map(s => `<tr><td>${tglID(s.tanggal)}</td><td><span class="badge-soft ${s.jenis === 'SDP' ? 'info' : 'pending'}">${esc(s.jenis)}</span></td><td>${esc(s.noSurat || '-')}</td>${full ? `<td>${esc(s.jenisSakit || '-')}</td><td>${esc(s.obat || '-')}</td>` : ''}<td class="text-center">${+s.hari || 0}</td><td>${s.sumber === 'migrasi' ? 'Migrasi' : 'Input'}</td></tr>`).join('')}</tbody></table></div>`;
-}
-function kesTabelCek(list){
-  if (!list.length) return '<div class="text-muted small p-3">Belum ada data cek berkala.</div>';
-  return `<div class="table-responsive"><table class="table"><thead><tr><th>Periode</th><th>Tanggal</th><th>TB (cm)</th><th>BB (kg)</th><th>IMT</th><th>Tensi</th><th>Saturasi</th><th>Gol. Darah</th><th>Penanda</th><th>Sumber</th></tr></thead><tbody>${list.map(c => `<tr><td>${esc(kesPeriodeLabel(c.periode))}</td><td>${tglID(c.tgl)}</td><td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${esc(c.golDarah || '-')}</td><td>${kesBadge(c)}</td><td>${c.sumber === 'klinik' ? 'Klinik' : 'Mandiri'}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 // ---------- Halaman admin Klinik ----------
@@ -4273,18 +4261,6 @@ async function kesImport(input){
     alert(`Import selesai.\n\nBaris baru: ${baru}\nDilewati (sudah ada): ${dobel}\nGagal (karyawan/jenis/tanggal tidak valid): ${gagal.length}${gagal.length ? '\nBaris Excel: ' + gagal.slice(0, 30).join(', ') + (gagal.length > 30 ? ' ...' : '') : ''}`);
   } catch (e) { console.error(e); alert('File tidak bisa dibaca: ' + e.message); }
 }
-function kesRenderCek(){
-  const per = kesV('kesPeriode') || kesPeriode(), full = kesKlinik(), canC = kesBolehEdit('c'), q = kesV('kesCariCek').toLowerCase();
-  const cek = new Map(DB.get('kes_cek', []).filter(c => c.periode === per).map(c => [String(c.karId), c]));
-  const kars = DB.get('karyawan', []).filter(kesAktif).filter(k => !q || (String(k.nama) + ' ' + String(k.nip)).toLowerCase().includes(q)).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
-  const sudah = kars.filter(k => cek.has(String(k.id))).length;
-  document.getElementById('kesCardsCek').innerHTML = kesKartu('bi-people', 'Karyawan Aktif', kars.length) + kesKartu('bi-check2-circle', 'Sudah Mengisi', sudah) + kesKartu('bi-hourglass-split', 'Belum Mengisi', kars.length - sudah);
-  const tampil = kars.slice(0, 400);
-  document.getElementById('kesTblCek').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>NIP</th><th>Nama</th><th>Departemen</th><th>Status</th>${full ? '<th>TB</th><th>BB</th><th>IMT</th><th>Tensi</th><th>Sat.</th><th>Penanda</th>' : ''}<th>Sumber</th><th></th></tr></thead><tbody>${tampil.map(k => {
-    const c = cek.get(String(k.id));
-    return `<tr><td>${esc(k.nip)}</td><td>${esc(k.nama)}</td><td>${esc(k.dept || '-')}</td><td>${c ? `<span class="badge-soft active">Sudah (${tglID(c.tgl)})</span>` : '<span class="badge-soft inactive">Belum</span>'}</td>${full ? (c ? `<td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${kesBadge(c)}</td>` : '<td colspan="6" class="text-muted">-</td>') : ''}<td>${c ? (c.sumber === 'klinik' ? 'Klinik' : 'Mandiri') : '-'}</td><td class="text-end text-nowrap">${canC ? `<button class="btn btn-sm btn-outline-primary" onclick="kesFormCek('${k.id}','${per}')"><i class="bi bi-pencil-square"></i></button>` : ''}</td></tr>`;
-  }).join('') || `<tr><td colspan="12" class="text-center text-muted">Tidak ada data.</td></tr>`}</tbody></table></div>${kars.length > tampil.length ? `<div class="small text-muted text-center">Menampilkan ${tampil.length} dari ${kars.length}. Gunakan pencarian.</div>` : ''}`;
-}
 function kesRiwayat(karId){
   if (!kesKlinik()) return;
   const k = kesKarMap().get(String(karId)); if (!k) return;
@@ -4295,74 +4271,8 @@ function kesRiwayat(karId){
 }
 
 // ---------- Cek berkala (dipakai Klinik dan karyawan sendiri) ----------
-function kesFormCek(karId, periode){
-  const kar = kesKarMap().get(String(karId)); if (!kar) return;
-  const kl = kesKlinik();
-  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c'));
-  if (!boleh) { toast('⛔ Anda tidak memiliki hak mengisi data ini.'); return; }
-  if (!kl) periode = kesPeriode();
-  const c = DB.get('kes_cek', []).find(x => String(x.id) === karId + '_' + periode) || {};
-  const gol = c.golDarah || kar.golDarah || '';
-  kesModal('kesModalCek', `Cek Berkala - ${esc(kar.nama)}`, `
-    <div class="small text-muted mb-2">${esc(kesPeriodeLabel(periode))}</div>
-    <input type="hidden" id="kesCKar" value="${esc(karId)}"><input type="hidden" id="kesCPer" value="${esc(periode)}">
-    <div class="row g-2">
-      <div class="col-12"><label class="form-label">Tanggal Pemeriksaan</label><input type="date" class="form-control" id="kesCTgl" value="${esc(c.tgl || todayStr())}"></div>
-      <div class="col-6"><label class="form-label">Tinggi Badan (cm)</label><input type="number" step="0.1" class="form-control" id="kesCTb" value="${c.tb || ''}"></div>
-      <div class="col-6"><label class="form-label">Berat Badan (kg)</label><input type="number" step="0.1" class="form-control" id="kesCBb" value="${c.bb || ''}"></div>
-      <div class="col-6"><label class="form-label">Tensi Sistolik (mmHg)</label><input type="number" class="form-control" id="kesCSis" value="${c.sis || ''}"></div>
-      <div class="col-6"><label class="form-label">Tensi Diastolik (mmHg)</label><input type="number" class="form-control" id="kesCDia" value="${c.dia || ''}"></div>
-      <div class="col-6"><label class="form-label">Saturasi Oksigen (%)</label><input type="number" class="form-control" id="kesCSat" value="${c.sat || ''}"></div>
-      <div class="col-6"><label class="form-label">Golongan Darah</label><select class="form-select" id="kesCGol"><option value="">- Pilih -</option>${['A', 'B', 'AB', 'O'].map(g => `<option ${gol === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
-    </div>
-    <div class="small text-muted mt-2">Penanda pada hasil hanya pengingat, bukan diagnosis. Hubungi Klinik bila ada keluhan.</div>`,
-    '<button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c fw-bold" onclick="kesSimpanCek()">Simpan</button>');
-}
-function kesSimpanCek(){
-  const karId = kesV('kesCKar'), periode = kesV('kesCPer'), kl = kesKlinik();
-  const kar = kesKarMap().get(String(karId)); if (!kar) return;
-  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c') && periode === kesPeriode());
-  if (!boleh) return toast('⛔ Anda tidak memiliki hak menyimpan data ini.');
-  const num = id => { const v = parseFloat(kesV(id)); return isNaN(v) ? null : v; };
-  const c = { tb: num('kesCTb'), bb: num('kesCBb'), sis: num('kesCSis'), dia: num('kesCDia'), sat: num('kesCSat') };
-  const cek = (v, a, b, nama) => v === null || (v >= a && v <= b) ? '' : `${nama} harus antara ${a} dan ${b}.`;
-  const salah = [cek(c.tb, 100, 220, 'Tinggi badan'), cek(c.bb, 20, 250, 'Berat badan'), cek(c.sis, 60, 260, 'Sistolik'), cek(c.dia, 30, 160, 'Diastolik'), cek(c.sat, 50, 100, 'Saturasi')].filter(Boolean);
-  if (salah.length) return alert(salah.join('\n'));
-  if ((c.sis === null) !== (c.dia === null)) return alert('Isi sistolik dan diastolik bersamaan.');
-  if (Object.values(c).every(v => v === null) && !kesV('kesCGol')) return alert('Isi minimal satu data pemeriksaan.');
-  if (!kesV('kesCTgl')) return alert('Tanggal pemeriksaan wajib diisi.');
-  const list = DB.get('kes_cek', []), id = karId + '_' + periode, i = list.findIndex(x => String(x.id) === id);
-  const obj = { id, karId: kar.id, nik: kar.nik, periode, tgl: kesV('kesCTgl'), ...c, golDarah: kesV('kesCGol'), sumber: kl ? 'klinik' : 'mandiri', by: currentUser.nama, at: todayStr() };
-  if (i >= 0) list[i] = obj; else list.push(obj);
-  DB.set('kes_cek', list);
-  addLog('Cek Berkala Kesehatan', `${kar.nama} - ${periode} (${obj.sumber})`);
-  kesTutup('kesModalCek'); toast('✅ Data cek berkala tersimpan.');
-  if (document.getElementById('sec-kesehatansaya').classList.contains('active')) renderKesSaya();
-  if (document.getElementById('sec-kesehatan').classList.contains('active')) kesRenderCek();
-}
 
 // ---------- Profil Kesehatan Saya (karyawan) ----------
-function renderKesSaya(){
-  const kar = kesKarSaya(), sec = document.getElementById('kesSayaIsi');
-  if (!kar) { sec.innerHTML = '<div class="p-4 text-center text-muted">Data karyawan Anda tidak ditemukan. Hubungi HRD.</div>'; return; }
-  const cek = DB.get('kes_cek', []).filter(c => String(c.karId) === String(kar.id)).sort((a, b) => String(b.periode).localeCompare(String(a.periode)));
-  const sur = DB.get('kes_surat', []).filter(s => String(s.karId) === String(kar.id)).sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)));
-  const c = cek[0] || {}, sdl = sur.filter(s => s.jenis === 'SDL').length, sdp = sur.filter(s => s.jenis === 'SDP').length, hari = sur.reduce((t, s) => t + (+s.hari || 0), 0);
-  const sudahIni = cek.some(x => x.periode === kesPeriode());
-  sec.innerHTML = `${sudahIni ? '' : `<div class="alert alert-warning py-2 small"><i class="bi bi-bell-fill me-1"></i> Anda belum mengisi cek berkala <b>${esc(kesPeriodeLabel(kesPeriode()))}</b>. Tekan tombol di kanan atas untuk mengisi.</div>`}
-    <div class="row g-3 mb-3">
-      ${kesKartu('bi-droplet-fill', 'Golongan Darah', esc(c.golDarah || kar.golDarah || '-'))}
-      ${kesKartu('bi-rulers', 'Tinggi / Berat', `${c.tb || '-'} / ${c.bb || '-'}`, `IMT ${kesImt(c) ?? '-'}`)}
-      ${kesKartu('bi-activity', 'Tensi Darah', kesTensi(c), 'mmHg')}
-      ${kesKartu('bi-lungs', 'Saturasi', c.sat ? c.sat + '%' : '-', c.periode ? esc(kesPeriodeLabel(c.periode)) : '')}
-      ${kesKartu('bi-file-earmark-medical', 'Total SDL', sdl)}
-      ${kesKartu('bi-building-add', 'Total SDP', sdp)}
-      ${kesKartu('bi-calendar-x', 'Hari Tidak Masuk (Sakit)', hari)}
-    </div>
-    ${cek[0] ? `<div class="mb-3">Penanda terakhir: ${kesBadge(c)}</div>` : ''}
-    <h6 class="fw-bold">Riwayat Cek Berkala</h6><div class="mb-4">${kesTabelCek(cek)}</div>
-    <h6 class="fw-bold">Riwayat Surat Keterangan (SDL / SDP)</h6>${kesTabelSurat(sur, true)}`;
-}
 
 // ---------- Rekap SDL/SDP tim (Kepala Seksi / Kepala Bagian): hanya total, tanpa diagnosa ----------
 function renderKesTim(){
@@ -4381,6 +4291,180 @@ function renderKesTim(){
   document.getElementById('kesTimTbl').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>NIP</th><th>Nama</th><th>Bagian</th><th class="text-center">SDL</th><th class="text-center">SDP</th><th class="text-center">Total Surat</th><th class="text-center">Hari Tidak Masuk</th></tr></thead><tbody>${rek.length ? rek.map(r => `<tr><td>${esc(r.k.nip)}</td><td>${esc(r.k.nama)}</td><td>${esc(r.k.bagian || '-')}</td><td class="text-center">${r.sdl}</td><td class="text-center">${r.sdp}</td><td class="text-center fw-bold">${r.sdl + r.sdp}</td><td class="text-center">${r.hari}</td></tr>`).join('') : '<tr><td colspan="7" class="text-center text-muted">Tidak ada karyawan pada lingkup Anda.</td></tr>'}</tbody></table></div>`;
 }
 
+// ---------- Parameter pemantauan, analisa otomatis & rekomendasi ----------
+// Acuan: IMT dan lingkar perut (Kemenkes/P2PTM 2018, Asia-Pasifik), tekanan darah (Kemenkes/PERHI, klasifikasi ESC-ESH),
+// gula darah puasa (PERKENI 2021), kolesterol total (batas umum <200 mg/dL). Bersifat edukatif, bukan diagnosis.
+const KES_ACUAN = [
+  { nama: 'Tekanan Darah', normal: 'Sekitar 90/60 - 120/80 mmHg', manfaat: 'Mendeteksi risiko hipertensi dan penyakit jantung.' },
+  { nama: 'Gula Darah Puasa', normal: '70 - 99 mg/dL', manfaat: 'Mendeteksi risiko pradiabetes dan diabetes.' },
+  { nama: 'Kolesterol Total', normal: 'Di bawah 200 mg/dL', manfaat: 'Menilai risiko penumpukan plak lemak pada pembuluh darah.' },
+  { nama: 'Indeks Massa Tubuh (IMT)', normal: '18,5 - 22,9 kg/m² (standar Asia); Kemenkes: normal 18,5 - 25,0', manfaat: 'Menilai proporsi berat badan ideal terhadap tinggi badan.' },
+  { nama: 'Lingkar Perut', normal: 'Pria < 90 cm; Wanita < 80 cm', manfaat: 'Mengenali penumpukan lemak visceral pemicu gangguan metabolisme.' },
+  { nama: 'Saturasi Oksigen', normal: '95 - 100 %', manfaat: 'Menilai kecukupan oksigen dalam darah.' }
+];
+const kesNilaiNormal = nama => (KES_ACUAN.find(a => a.nama === nama) || {}).normal || '-';
+function kesAnalisa(c){
+  const r = [], add = (nama, nilai, status, lv, pend, rek) => r.push({ nama, nilai, status, lv, pend, rek });
+  const imt = kesImt(c);
+  if (imt !== null){
+    const n = `${imt} kg/m²`, N = 'Indeks Massa Tubuh (IMT)';
+    if (imt < 17) add(N, n, 'Kurus (tingkat berat)', 'bad', 'IMT kurus berat', 'Berat badan jauh di bawah ideal. Periksakan ke dokter/ahli gizi untuk mencari penyebab, dan tingkatkan asupan kalori serta protein bergizi seimbang secara bertahap.');
+    else if (imt < 18.5) add(N, n, 'Kurus (tingkat ringan)', 'warn', 'IMT kurus', 'Tambah asupan energi dan protein (3x makan utama + selingan sehat), lakukan latihan beban ringan, dan timbang berat badan tiap bulan.');
+    else if (imt <= 22.9) add(N, n, 'Ideal', 'ok', '', 'Pertahankan pola makan gizi seimbang dan aktivitas fisik minimal 150 menit per minggu.');
+    else if (imt <= 25) add(N, n, 'Ideal (batas atas)', 'ok', '', 'Masih ideal menurut Kemenkes, namun standar Asia mulai menganggap IMT ≥ 23 berisiko. Jaga porsi makan dan tingkatkan aktivitas fisik.');
+    else if (imt <= 27) add(N, n, 'Gemuk (tingkat ringan)', 'warn', 'IMT gemuk', 'Kurangi gula, gorengan, dan makanan tinggi kalori; perbanyak sayur dan buah; olahraga 150 menit per minggu; targetkan penurunan berat badan bertahap (sekitar 0,5 kg per minggu).');
+    else add(N, n, 'Gemuk (tingkat berat) / obesitas', 'bad', 'IMT obesitas', 'Konsultasikan ke dokter/ahli gizi untuk program penurunan berat badan, dan lakukan pemeriksaan gula darah, tekanan darah, serta kolesterol.');
+  }
+  if (c.sis && c.dia){
+    const n = `${c.sis}/${c.dia} mmHg`, N = 'Tekanan Darah', s = c.sis, d = c.dia;
+    if (s >= 180 || d >= 110) add(N, n, 'Hipertensi derajat 3', 'bad', 'Tensi hipertensi 3', 'Tekanan darah sangat tinggi. Segera ke Klinik/dokter hari ini; segera ke IGD bila disertai sakit kepala hebat, nyeri dada, atau sesak.');
+    else if (s >= 160 || d >= 100) add(N, n, 'Hipertensi derajat 2', 'bad', 'Tensi hipertensi 2', 'Segera periksakan ke dokter untuk evaluasi dan terapi. Batasi garam, hindari rokok, dan jaga berat badan.');
+    else if (s >= 140 && d < 90) add(N, n, 'Hipertensi sistolik terisolasi', 'bad', 'Tensi sistolik tinggi', 'Periksakan ke dokter dan ukur ulang di hari berbeda. Batasi garam, olahraga teratur, dan hindari rokok.');
+    else if (s >= 140 || d >= 90) add(N, n, 'Hipertensi derajat 1', 'bad', 'Tensi hipertensi 1', 'Ukur ulang di hari berbeda dan periksakan ke dokter. Batasi garam (kurang dari 1 sendok teh per hari), turunkan berat badan bila gemuk, olahraga teratur, hindari rokok.');
+    else if (s >= 130 || d >= 85) add(N, n, 'Normal tinggi', 'warn', 'Tensi normal tinggi', 'Mulai batasi garam, rutin berolahraga, jaga berat badan, dan ukur tekanan darah secara berkala.');
+    else if (s < 90 || (d < 60 && s < 120)) add(N, n, 'Rendah (hipotensi)', 'warn', 'Tensi rendah', 'Cukupi minum dan jangan bangun mendadak. Konsultasikan ke Klinik bila disertai pusing, lemas, atau hampir pingsan.');
+    else if (s >= 120 || d >= 80) add(N, n, 'Normal', 'ok', '', 'Pertahankan gaya hidup sehat dan cek tekanan darah rutin.');
+    else add(N, n, 'Optimal', 'ok', '', 'Pertahankan gaya hidup sehat dan cek tekanan darah rutin.');
+  }
+  if (c.gdp){
+    const n = `${c.gdp} mg/dL`, N = 'Gula Darah Puasa';
+    if (c.gdp < 70) add(N, n, 'Rendah', 'warn', 'Gula darah rendah', 'Makan teratur dan jangan melewatkan sarapan. Segera konsumsi makanan/minuman manis bila gemetar atau keringat dingin, lalu konsultasikan ke Klinik.');
+    else if (c.gdp <= 99) add(N, n, 'Normal', 'ok', '', 'Pertahankan pola makan seimbang dan aktivitas fisik rutin.');
+    else if (c.gdp <= 125) add(N, n, 'Pradiabetes (gula darah puasa terganggu)', 'warn', 'Gula darah pradiabetes', 'Kurangi gula dan karbohidrat olahan, turunkan berat badan bila gemuk, olahraga teratur, dan ulangi pemeriksaan dalam 3-6 bulan.');
+    else add(N, n, 'Mencapai batas diabetes (perlu konfirmasi dokter)', 'bad', 'Gula darah tinggi', 'Pastikan hasil diperoleh setelah puasa 8-12 jam. Segera periksakan ke dokter untuk konfirmasi (ulang gula darah puasa/HbA1c) dan tata laksana.');
+  }
+  if (c.kol){
+    const n = `${c.kol} mg/dL`, N = 'Kolesterol Total';
+    if (c.kol < 200) add(N, n, 'Diinginkan', 'ok', '', 'Pertahankan makanan rendah lemak jenuh, perbanyak sayur, buah, dan serat.');
+    else if (c.kol < 240) add(N, n, 'Batas tinggi', 'warn', 'Kolesterol batas tinggi', 'Kurangi gorengan, jeroan, santan, dan lemak jenuh; perbanyak serat dan olahraga; ulangi pemeriksaan dalam 3-6 bulan.');
+    else add(N, n, 'Tinggi', 'bad', 'Kolesterol tinggi', 'Periksakan ke dokter untuk pemeriksaan profil lemak lengkap dan tata laksana. Terapkan diet rendah lemak jenuh dan rutin berolahraga.');
+  }
+  if (c.lp){
+    const n = `${c.lp} cm`, N = 'Lingkar Perut', batas = c.jk === 'P' ? 80 : (c.jk === 'L' ? 90 : 0);
+    if (!batas) add(N, n, 'Jenis kelamin belum tercatat', 'ok', '', 'Lengkapi jenis kelamin pada data karyawan agar lingkar perut dapat dinilai.');
+    else if (c.lp >= batas) add(N, n, 'Obesitas sentral', 'warn', 'Lingkar perut besar', `Lingkar perut melebihi batas ${batas} cm. Kurangi makanan manis dan berlemak, perbanyak jalan cepat/olahraga, dan pantau gula darah serta kolesterol.`);
+    else add(N, n, 'Normal', 'ok', '', 'Pertahankan berat badan dan aktivitas fisik rutin.');
+  }
+  if (c.sat){
+    const n = `${c.sat} %`, N = 'Saturasi Oksigen';
+    if (c.sat >= 95) add(N, n, 'Normal', 'ok', '', 'Pertahankan kebugaran dan hindari rokok.');
+    else if (c.sat >= 90) add(N, n, 'Rendah', 'warn', 'Saturasi rendah', 'Ukur ulang dalam keadaan tenang dengan jari hangat. Bila tetap rendah atau ada batuk/sesak, periksakan ke Klinik.');
+    else add(N, n, 'Sangat rendah', 'bad', 'Saturasi sangat rendah', 'Segera ke Klinik/IGD, terutama bila disertai sesak napas.');
+  }
+  return r;
+}
+const kesLv = { ok: 'active', warn: 'pending', bad: 'inactive' };
+const kesPenanda = c => kesAnalisa(c).filter(x => x.lv !== 'ok').map(x => x.pend);
+const kesBadge = c => { const p = kesAnalisa(c).filter(x => x.lv !== 'ok'); return p.length ? p.map(x => `<span class="badge-soft ${kesLv[x.lv]}">${esc(x.pend)}</span>`).join(' ') : '<span class="badge-soft active">Tanpa penanda</span>'; };
+const kesCatatan = '<div class="small text-muted">Keterangan otomatis bersifat edukatif berdasarkan acuan umum Kemenkes, PERHI, dan PERKENI, bukan diagnosis. Konsultasikan hasilnya dengan dokter atau Klinik.</div>';
+function kesTabelAnalisa(c){
+  const a = kesAnalisa(c);
+  if (!a.length) return '<div class="text-muted small">Belum ada data untuk dianalisa.</div>';
+  return `<div class="table-responsive"><table class="table"><thead><tr><th>Parameter</th><th>Hasil</th><th>Nilai Normal</th><th>Keterangan</th><th>Rekomendasi</th></tr></thead><tbody>${a.map(x => `<tr><td class="fw-bold">${esc(x.nama)}</td><td class="text-nowrap">${esc(x.nilai)}</td><td class="small">${esc(kesNilaiNormal(x.nama))}</td><td><span class="badge-soft ${kesLv[x.lv]}">${esc(x.status)}</span></td><td class="small">${esc(x.rek)}</td></tr>`).join('')}</tbody></table></div>${kesCatatan}`;
+}
+function kesTabelAcuan(){
+  return `<div class="table-responsive"><table class="table"><thead><tr><th>Parameter</th><th>Nilai Normal Umum (Dewasa)</th><th>Manfaat Pemantauan</th></tr></thead><tbody>${KES_ACUAN.map(a => `<tr><td class="fw-bold">${esc(a.nama)}</td><td>${esc(a.normal)}</td><td>${esc(a.manfaat)}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function kesTabelCek(list){
+  if (!list.length) return '<div class="text-muted small p-3">Belum ada data cek berkala.</div>';
+  return `<div class="table-responsive"><table class="table"><thead><tr><th>Periode</th><th>Tanggal</th><th>TB (cm)</th><th>BB (kg)</th><th>IMT</th><th>Tensi</th><th>Gula Puasa</th><th>Kolesterol</th><th>L. Perut</th><th>Saturasi</th><th>Gol. Darah</th><th>Penanda</th><th>Sumber</th></tr></thead><tbody>${list.map(c => `<tr><td>${esc(kesPeriodeLabel(c.periode))}</td><td>${tglID(c.tgl)}</td><td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.gdp || '-'}</td><td>${c.kol || '-'}</td><td>${c.lp || '-'}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${esc(c.golDarah || '-')}</td><td>${kesBadge(c)}</td><td>${c.sumber === 'klinik' ? 'Klinik' : 'Mandiri'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function kesRenderCek(){
+  const per = kesV('kesPeriode') || kesPeriode(), full = kesKlinik(), canC = kesBolehEdit('c'), q = kesV('kesCariCek').toLowerCase();
+  const cek = new Map(DB.get('kes_cek', []).filter(c => c.periode === per).map(c => [String(c.karId), c]));
+  const kars = DB.get('karyawan', []).filter(kesAktif).filter(k => !q || (String(k.nama) + ' ' + String(k.nip)).toLowerCase().includes(q)).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+  const sudah = kars.filter(k => cek.has(String(k.id))).length;
+  document.getElementById('kesCardsCek').innerHTML = kesKartu('bi-people', 'Karyawan Aktif', kars.length) + kesKartu('bi-check2-circle', 'Sudah Mengisi', sudah) + kesKartu('bi-hourglass-split', 'Belum Mengisi', kars.length - sudah);
+  const tampil = kars.slice(0, 400);
+  document.getElementById('kesTblCek').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>NIP</th><th>Nama</th><th>Departemen</th><th>Status</th>${full ? '<th>TB</th><th>BB</th><th>IMT</th><th>Tensi</th><th>GDP</th><th>Kolest.</th><th>L. Perut</th><th>Sat.</th><th>Penanda</th>' : ''}<th>Sumber</th><th></th></tr></thead><tbody>${tampil.map(k => {
+    const c = cek.get(String(k.id));
+    return `<tr><td>${esc(k.nip)}</td><td>${esc(k.nama)}</td><td>${esc(k.dept || '-')}</td><td>${c ? `<span class="badge-soft active">Sudah (${tglID(c.tgl)})</span>` : '<span class="badge-soft inactive">Belum</span>'}</td>${full ? (c ? `<td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.gdp || '-'}</td><td>${c.kol || '-'}</td><td>${c.lp || '-'}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${kesBadge(c)}</td>` : '<td colspan="9" class="text-muted">-</td>') : ''}<td>${c ? (c.sumber === 'klinik' ? 'Klinik' : 'Mandiri') : '-'}</td><td class="text-end text-nowrap">${canC ? `<button class="btn btn-sm btn-outline-primary" onclick="kesFormCek('${k.id}','${per}')"><i class="bi bi-pencil-square"></i></button>` : ''}</td></tr>`;
+  }).join('') || `<tr><td colspan="16" class="text-center text-muted">Tidak ada data.</td></tr>`}</tbody></table></div>${kars.length > tampil.length ? `<div class="small text-muted text-center">Menampilkan ${tampil.length} dari ${kars.length}. Gunakan pencarian.</div>` : ''}`;
+}
+function kesFormCek(karId, periode){
+  const kar = kesKarMap().get(String(karId)); if (!kar) return;
+  const kl = kesKlinik();
+  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c'));
+  if (!boleh) { toast('⛔ Anda tidak memiliki hak mengisi data ini.'); return; }
+  if (!kl) periode = kesPeriode();
+  const c = DB.get('kes_cek', []).find(x => String(x.id) === karId + '_' + periode) || {};
+  const gol = c.golDarah || kar.golDarah || '';
+  const f = (id, lab, v, ket, step) => `<div class="col-6"><label class="form-label">${lab}</label><input type="number" ${step ? `step="${step}"` : ''} class="form-control" id="${id}" value="${v || ''}" oninput="kesPreviewCek()">${ket ? `<div class="form-text">${ket}</div>` : ''}</div>`;
+  kesModal('kesModalCek', `Cek Berkala - ${esc(kar.nama)}`, `
+    <div class="small text-muted mb-2">${esc(kesPeriodeLabel(periode))}</div>
+    <input type="hidden" id="kesCKar" value="${esc(karId)}"><input type="hidden" id="kesCPer" value="${esc(periode)}"><input type="hidden" id="kesCJk" value="${esc(kar.jk || '')}">
+    <div class="row g-2">
+      <div class="col-12"><label class="form-label">Tanggal Pemeriksaan</label><input type="date" class="form-control" id="kesCTgl" value="${esc(c.tgl || todayStr())}"></div>
+      ${f('kesCTb', 'Tinggi Badan (cm)', c.tb, '', '0.1')}${f('kesCBb', 'Berat Badan (kg)', c.bb, '', '0.1')}
+      ${f('kesCSis', 'Tensi Sistolik (mmHg)', c.sis)}${f('kesCDia', 'Tensi Diastolik (mmHg)', c.dia)}
+      ${f('kesCSat', 'Saturasi Oksigen (%)', c.sat)}
+      <div class="col-6"><label class="form-label">Golongan Darah</label><select class="form-select" id="kesCGol"><option value="">- Pilih -</option>${['A', 'B', 'AB', 'O'].map(g => `<option ${gol === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+      ${f('kesCGdp', 'Gula Darah Puasa (mg/dL)', c.gdp, 'Puasa 8-12 jam. Isi bila ada hasil.')}${f('kesCKol', 'Kolesterol Total (mg/dL)', c.kol, 'Isi bila ada hasil lab.')}
+      ${f('kesCLp', 'Lingkar Perut (cm)', c.lp, 'Ukur setinggi pusar.', '0.1')}
+    </div>
+    <div class="mt-3 p-2 rounded-3 border" id="kesCPreview"></div>`,
+    '<button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c fw-bold" onclick="kesSimpanCek()">Simpan</button>');
+  kesPreviewCek();
+}
+function kesBacaCek(){
+  const num = id => { const v = parseFloat(kesV(id)); return isNaN(v) ? null : v; };
+  return { tb: num('kesCTb'), bb: num('kesCBb'), sis: num('kesCSis'), dia: num('kesCDia'), sat: num('kesCSat'), gdp: num('kesCGdp'), kol: num('kesCKol'), lp: num('kesCLp'), jk: kesV('kesCJk') };
+}
+// Pratinjau keterangan otomatis saat mengetik
+function kesPreviewCek(){
+  const el = document.getElementById('kesCPreview'); if (!el) return;
+  const c = kesBacaCek();
+  ['tb', 'bb', 'sis', 'dia', 'sat', 'gdp', 'kol', 'lp'].forEach(k => { if (c[k] === null) delete c[k]; });
+  const a = kesAnalisa(c);
+  el.innerHTML = a.length ? '<div class="small fw-bold mb-1">Keterangan otomatis</div>' + a.map(x => `<div class="small mb-1"><b>${esc(x.nama)}</b>: ${esc(x.nilai)} <span class="badge-soft ${kesLv[x.lv]}">${esc(x.status)}</span></div>`).join('') : '<div class="small text-muted">Isi data untuk melihat keterangan otomatis.</div>';
+}
+function kesSimpanCek(){
+  const karId = kesV('kesCKar'), periode = kesV('kesCPer'), kl = kesKlinik();
+  const kar = kesKarMap().get(String(karId)); if (!kar) return;
+  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c') && periode === kesPeriode());
+  if (!boleh) return toast('⛔ Anda tidak memiliki hak menyimpan data ini.');
+  const c = kesBacaCek(); delete c.jk;
+  const cek = (v, a, b, nama) => v === null || (v >= a && v <= b) ? '' : `${nama} harus antara ${a} dan ${b}.`;
+  const salah = [cek(c.tb, 100, 220, 'Tinggi badan'), cek(c.bb, 20, 250, 'Berat badan'), cek(c.sis, 60, 260, 'Sistolik'), cek(c.dia, 30, 160, 'Diastolik'), cek(c.sat, 50, 100, 'Saturasi'), cek(c.gdp, 30, 600, 'Gula darah puasa'), cek(c.kol, 50, 600, 'Kolesterol total'), cek(c.lp, 40, 200, 'Lingkar perut')].filter(Boolean);
+  if (salah.length) return alert(salah.join('\n'));
+  if ((c.sis === null) !== (c.dia === null)) return alert('Isi sistolik dan diastolik bersamaan.');
+  if (Object.values(c).every(v => v === null) && !kesV('kesCGol')) return alert('Isi minimal satu data pemeriksaan.');
+  if (!kesV('kesCTgl')) return alert('Tanggal pemeriksaan wajib diisi.');
+  const list = DB.get('kes_cek', []), id = karId + '_' + periode, i = list.findIndex(x => String(x.id) === id);
+  const obj = { id, karId: kar.id, nik: kar.nik, jk: kar.jk || '', periode, tgl: kesV('kesCTgl'), ...c, golDarah: kesV('kesCGol'), sumber: kl ? 'klinik' : 'mandiri', by: currentUser.nama, at: todayStr() };
+  if (i >= 0) list[i] = obj; else list.push(obj);
+  DB.set('kes_cek', list);
+  addLog('Cek Berkala Kesehatan', `${kar.nama} - ${periode} (${obj.sumber})`);
+  kesTutup('kesModalCek'); toast('✅ Data cek berkala tersimpan.');
+  if (document.getElementById('sec-kesehatansaya').classList.contains('active')) renderKesSaya();
+  if (document.getElementById('sec-kesehatan').classList.contains('active')) kesRenderCek();
+}
+function renderKesSaya(){
+  const kar = kesKarSaya(), sec = document.getElementById('kesSayaIsi');
+  if (!kar) { sec.innerHTML = '<div class="p-4 text-center text-muted">Data karyawan Anda tidak ditemukan. Hubungi HRD.</div>'; return; }
+  const cek = DB.get('kes_cek', []).filter(c => String(c.karId) === String(kar.id)).sort((a, b) => String(b.periode).localeCompare(String(a.periode)));
+  const sur = DB.get('kes_surat', []).filter(s => String(s.karId) === String(kar.id)).sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)));
+  const c = cek[0] ? { ...cek[0], jk: cek[0].jk || kar.jk || '' } : {};
+  const an = kesAnalisa(c), st = nama => (an.find(x => x.nama === nama) || {});
+  const sdl = sur.filter(s => s.jenis === 'SDL').length, sdp = sur.filter(s => s.jenis === 'SDP').length, hari = sur.reduce((t, s) => t + (+s.hari || 0), 0);
+  const sudahIni = cek.some(x => x.periode === kesPeriode());
+  const sub = nama => { const x = st(nama); return x.status ? `<span class="badge-soft ${kesLv[x.lv]}">${esc(x.status)}</span>` : ''; };
+  sec.innerHTML = `${sudahIni ? '' : `<div class="alert alert-warning py-2 small"><i class="bi bi-bell-fill me-1"></i> Anda belum mengisi cek berkala <b>${esc(kesPeriodeLabel(kesPeriode()))}</b>. Tekan tombol di kanan atas untuk mengisi.</div>`}
+    <div class="row g-3 mb-3">
+      ${kesKartu('bi-droplet-fill', 'Golongan Darah', esc(c.golDarah || kar.golDarah || '-'))}
+      ${kesKartu('bi-rulers', 'IMT', kesImt(c) ?? '-', `${c.tb || '-'} cm / ${c.bb || '-'} kg<br>${sub('Indeks Massa Tubuh (IMT)')}`)}
+      ${kesKartu('bi-activity', 'Tensi Darah', kesTensi(c), sub('Tekanan Darah'))}
+      ${kesKartu('bi-lungs', 'Saturasi', c.sat ? c.sat + '%' : '-', sub('Saturasi Oksigen'))}
+      ${kesKartu('bi-droplet-half', 'Gula Darah Puasa', c.gdp ? c.gdp + ' mg/dL' : '-', sub('Gula Darah Puasa'))}
+      ${kesKartu('bi-heart-pulse', 'Kolesterol Total', c.kol ? c.kol + ' mg/dL' : '-', sub('Kolesterol Total'))}
+      ${kesKartu('bi-circle', 'Lingkar Perut', c.lp ? c.lp + ' cm' : '-', sub('Lingkar Perut'))}
+      ${kesKartu('bi-calendar-x', 'Hari Tidak Masuk (Sakit)', hari, `SDL ${sdl} • SDP ${sdp}`)}
+    </div>
+    ${cek[0] ? `<h6 class="fw-bold">Keterangan &amp; Rekomendasi <span class="small text-muted fw-normal">(${esc(kesPeriodeLabel(c.periode))})</span></h6><div class="mb-4">${kesTabelAnalisa(c)}</div>` : ''}
+    <details class="mb-4"><summary class="fw-bold">Acuan Parameter Pemantauan &amp; Manfaatnya</summary><div class="mt-2">${kesTabelAcuan()}</div></details>
+    <h6 class="fw-bold">Riwayat Cek Berkala</h6><div class="mb-4">${kesTabelCek(cek)}</div>
+    <h6 class="fw-bold">Riwayat Surat Keterangan (SDL / SDP)</h6>${kesTabelSurat(sur, true)}`;
+}
 // ==================== VERIFIKASI SAKIT (UNIT KLINIK) ====================
 const KLI_SEL = new Set();
 function initKlinik(){
