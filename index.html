@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.7.0';
+const APP_VER = '2.8.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -2012,29 +2012,48 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 </div>
 
 <!-- ==================== POPUP KARYAWAN TERBAIK (HARI INI, BULAN INI, TAHUN INI) ==================== -->
+<style>
+#modalBestKaryawan .modal-dialog{max-width:420px}
+.bp-tabs{display:flex;gap:6px}
+.bp-tabs button{flex:1;border:0;border-radius:99px;padding:7px 0;font-weight:700;font-size:13px;background:#e2e8f0;color:#334155;transition:.25s}
+.bp-tabs button.on{color:#fff;transform:scale(1.05)}
+.bp-stage{position:relative;overflow:hidden;border-radius:18px;padding:30px 8px 0;margin-top:10px;background:linear-gradient(160deg,#1e3a5f,#0f172a);min-height:250px}
+.bp-podium{display:flex;align-items:flex-end;gap:6px;position:relative;z-index:1}
+.bp-col{flex:1;min-width:0;text-align:center;color:#fff;animation:bpNaik .6s cubic-bezier(.2,1.5,.4,1) both}
+.bp-ava{position:relative;width:58px;height:58px;margin:0 auto 6px;border-radius:50%;border:3px solid var(--w);background:#fde68a;color:#1e293b;font:800 22px/52px sans-serif}
+.bp-ava img{width:100%;height:100%;border-radius:50%;object-fit:cover;object-position:center 16%}
+.bp-r1 .bp-ava{width:78px;height:78px;line-height:72px;animation:bpKilau 1.8s ease-in-out infinite}
+.bp-mahkota{position:absolute;top:-25px;left:0;right:0;font-size:22px;line-height:1;animation:bpLompat 1.2s ease-in-out infinite}
+.bp-nama{font-size:11px;font-weight:700;line-height:1.25;height:2.5em;overflow:hidden}
+.bp-jab{font-size:10px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bp-kaki{margin-top:5px;border-radius:10px 10px 0 0;background:var(--w);color:#0f172a;font-weight:800;padding-top:6px}
+.bp-kaki b{display:block;font-size:22px;line-height:1}
+.bp-r1{--w:#fbbf24;order:2}.bp-r2{--w:#cbd5e1;order:1}.bp-r3{--w:#fb923c;order:3}
+.bp-r1 .bp-kaki{height:76px}.bp-r2 .bp-kaki{height:58px}.bp-r3 .bp-kaki{height:46px}
+.bp-confetti{position:absolute;top:-10px;width:7px;height:11px;border-radius:2px;animation:bpJatuh 2.8s linear infinite}
+@keyframes bpNaik{from{opacity:0;transform:translateY(70px) scale(.6)}}
+@keyframes bpKilau{50%{box-shadow:0 0 22px 7px rgba(251,191,36,.7)}}
+@keyframes bpLompat{50%{transform:translateY(-6px) rotate(8deg)}}
+@keyframes bpJatuh{to{transform:translateY(290px) rotate(540deg);opacity:.2}}
+@media (prefers-reduced-motion:reduce){.bp-col,.bp-ava,.bp-mahkota{animation:none!important}.bp-confetti{display:none}}
+</style>
 <div class="modal fade" id="modalBestKaryawan" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-centered">
-    <div class="modal-content" style="overflow:hidden">
-      <div class="modal-header" style="background:linear-gradient(135deg,#1e3a5f,#0f172a)">
-        <h5 class="modal-title d-flex align-items-center gap-2"><i class="bi bi-trophy-fill text-warning fs-4"></i> <span>Apresiasi Karyawan Terbaik (Employee Spotlight)</span></h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header py-2" style="background:linear-gradient(135deg,#1e3a5f,#0f172a)">
+        <h6 class="modal-title text-white"><i class="bi bi-trophy-fill text-warning me-1"></i> Karyawan Terbaik</h6>
+        <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body p-4" style="background:radial-gradient(circle at top right,#e0f2fe,#f8fafc 60%)">
-        <div class="text-center mb-3">
-          <div class="fw-bold text-uppercase small text-primary" style="letter-spacing:1.2px">Penghargaan Kedisiplinan &amp; Kinerja Terbaik</div>
-          <h4 class="fw-extrabold mb-1" id="bestPopupSubtitle">Periode Berjalan</h4>
-        </div>
-        <div class="row g-3" id="bestKaryawanCards"></div>
+      <div class="modal-body p-2">
+        <div class="text-center small text-muted mb-2" id="bestPopupSubtitle"></div>
+        <div id="bestKaryawanCards"></div>
       </div>
-      <div class="modal-footer bg-white justify-content-between">
+      <div class="modal-footer bg-white justify-content-between flex-nowrap py-1">
         <div class="form-check">
           <input class="form-check-input" type="checkbox" id="chkDontShowBestToday" onchange="toggleMuteBestPopup(this.checked)">
-          <label class="form-check-label small text-muted" for="chkDontShowBestToday">Jangan tampilkan popup otomatis lagi hari ini</label>
+          <label class="form-check-label small text-muted" for="chkDontShowBestToday">Sembunyikan hari ini</label>
         </div>
-        <div class="d-flex gap-2">
-          <button class="btn btn-outline-primary btn-sm" onclick="bootstrap.Modal.getInstance(document.getElementById('modalBestKaryawan')).hide();goPage('kinerja')"><i class="bi bi-bar-chart-line me-1"></i> Lihat Dasbor Kinerja</button>
-          <button class="btn btn-primary-c btn-sm" data-bs-dismiss="modal">Tutup</button>
-        </div>
+        <button class="btn btn-primary-c btn-sm" data-bs-dismiss="modal">Tutup</button>
       </div>
     </div>
   </div>
@@ -5815,6 +5834,32 @@ function htmlPapanTerbaik(p){
     </div></div>`;
   }
 
+// Popup ringkas: satu periode per tab, podium 2-1-3 beranimasi
+let bpData = [], bpTab = 0, bpDept = 0;
+function tampilPodium(tab, dept){
+  bpTab = tab; bpDept = dept || 0;
+  const p = bpData[tab], g = p.groups[bpDept] || p.groups[0];
+  const warna = ['#fbbf24','#38bdf8','#f472b6','#4ade80'];
+  const confetti = g ? Array.from({length:18}, (_, i) => `<i class="bp-confetti" style="left:${(i * 37 + 5) % 100}%;background:${warna[i % 4]};animation-delay:${(i % 7) * .35}s"></i>`).join('') : '';
+  const kolom = (g ? g.items : []).map((item, i) => {
+    const a = item.kar;
+    return `<div class="bp-col bp-r${i + 1}" style="animation-delay:${[.5,.25,0][i]}s">
+      <div class="bp-ava">${i ? '' : '<span class="bp-mahkota">👑</span>'}${a.foto ? `<img src="${a.foto}" alt="">` : esc((a.nama || '?')[0].toUpperCase())}</div>
+      <div class="bp-nama">${esc(a.nama)}</div>
+      <div class="bp-jab">${esc(a.jabatan || 'Karyawan')}</div>
+      <div class="bp-kaki"><b>${i + 1}</b><small>Skor ${item.skorAkhir}</small></div>
+    </div>`;
+  }).join('');
+  const pilihDept = p.groups.length > 1
+    ? `<select class="form-select form-select-sm mt-2" onchange="tampilPodium(${tab}, +this.value)">${p.groups.map((x, i) => `<option value="${i}"${i === bpDept ? ' selected' : ''}>${esc(x.dept)}</option>`).join('')}</select>`
+    : `<div class="text-center fw-bold small text-primary mt-2">${g ? esc(g.dept) : ''}</div>`;
+  document.getElementById('bestKaryawanCards').innerHTML = `
+    <div class="bp-tabs">${bpData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilPodium(${i})">${['Hari Ini','Bulanan','Tahunan'][i]}</button>`).join('')}</div>
+    ${pilihDept}
+    <div class="bp-stage">${confetti}${kolom ? `<div class="bp-podium">${kolom}</div>` : '<div class="text-center text-white-50 small" style="padding-top:80px">Belum ada data penilaian.</div>'}</div>
+    <div class="text-center small text-muted mt-1">${esc(p.periode)}</div>`;
+}
+
 // Bulan yang sama untuk popup & dasbor: pilihan di dasbor, atau bulan terbaru yang punya absensi
 function bulanKinerja(){
   const kini = todayStr().slice(0, 7);
@@ -5834,7 +5879,7 @@ function openBestKaryawanPopup(manual){
   const bulan = bulanKinerja(), [thn, bln] = bulan.split('-').map(Number);
   const bulanNama = `${BULAN[bln - 1]} ${thn}`;
   const tahunNama = `Tahun ${thn}`;
-  document.getElementById('bestPopupSubtitle').textContent = `${tglPanjang(today)} • ${bulanNama}`;
+  document.getElementById('bestPopupSubtitle').textContent = 'Penghargaan kedisiplinan & kinerja';
 
   const selfView = kinerjaHanyaSaya();
   const deptScope = selfView ? String(karyawanSaya()?.dept || '') : '';
@@ -5844,7 +5889,9 @@ function openBestKaryawanPopup(manual){
     { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan), deptScope) }
   ];
 
-  document.getElementById('bestKaryawanCards').innerHTML = periods.map(htmlPapanTerbaik).join('');
+  bpData = periods;
+  // buka tab pertama yang sudah ada datanya
+  tampilPodium(Math.max(0, periods.findIndex(p => p.groups.length)));
 
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBestKaryawan')).show();
 }
