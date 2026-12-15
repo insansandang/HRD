@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.6.0';
+const APP_VER = '2.6.1';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -5622,7 +5622,7 @@ function renderKinerja(){
   } else {
     hi.innerHTML = [
       { badge:'TERBAIK HARI INI', periode:tglPanjang(todayStr()), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari')) },
-      { badge:'TERBAIK BULAN INI', periode:`${BULAN[bln - 1]} ${thn}`, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan)) },
+      { badge:'TERBAIK BULANAN', periode:`${BULAN[bln - 1]} ${thn}`, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan)) },
       { badge:'TERBAIK TAHUN INI', periode:`Tahun ${thn}`, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan)) }
     ].map(htmlPapanTerbaik).join('');
   }
@@ -5649,7 +5649,7 @@ function renderKinerja(){
     const rankIcon = !item.adaData ? '-' : deptRank === 1 ? '🥇' : (deptRank === 2 ? '🥈' : (deptRank === 3 ? '🥉' : '-'));
     const ket = getKeteranganKinerja(item, mode, bulan);
     return `<tr>
-      ${self ? '' : `<td class="fw-bold">${rankIcon}</td>`}
+      <td class="fw-bold">${rankIcon}</td>
       <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIP: ${esc(a.nip)}</div></td>
       <td><div>${esc(a.dept || '-')}</div><div class="small text-muted">${esc(a.bagian || a.jabatan || '-')}</div></td>
       <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Tdk Lengkap ${item.tdkLengkap} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
@@ -5840,6 +5840,12 @@ function htmlPapanTerbaik(p){
     </div></div>`;
   }
 
+// Bulan yang sama untuk popup & dasbor: pilihan di dasbor, atau bulan terbaru yang punya absensi
+function bulanKinerja(){
+  const kini = todayStr().slice(0, 7);
+  return document.getElementById('kinBulan')?.value || DB.get('absensi', []).map(x => String(x.tgl || '').slice(0, 7))
+    .filter(x => x && x <= kini).sort().pop() || kini;
+}
 function openBestKaryawanPopup(manual){
   const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
   if (!kars.length) return;
@@ -5850,16 +5856,17 @@ function openBestKaryawanPopup(manual){
   if (chk) chk.checked = (mutedDate === todayStr());
 
   const today = todayStr();
-  const bulanNama = `${BULAN[new Date().getMonth()]} ${new Date().getFullYear()}`;
-  const tahunNama = `Tahun ${new Date().getFullYear()}`;
+  const bulan = bulanKinerja(), [thn, bln] = bulan.split('-').map(Number);
+  const bulanNama = `${BULAN[bln - 1]} ${thn}`;
+  const tahunNama = `Tahun ${thn}`;
   document.getElementById('bestPopupSubtitle').textContent = `${tglPanjang(today)} • ${bulanNama}`;
 
   const selfView = kinerjaHanyaSaya();
   const deptScope = selfView ? String(karyawanSaya()?.dept || '') : '';
   const periods = [
     { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari'), deptScope) },
-    { badge:'TERBAIK BULAN INI', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan'), deptScope) },
-    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun'), deptScope) }
+    { badge:'TERBAIK BULANAN', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan), deptScope) },
+    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan), deptScope) }
   ];
 
   document.getElementById('bestKaryawanCards').innerHTML = periods.map(htmlPapanTerbaik).join('');
