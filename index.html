@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.14.0';
+const APP_VER = '2.15.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -155,7 +155,7 @@ const SYNC = (function(){
         localStorage.setItem(r.key, baru); catat(k, r.value);
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','logs','uiVer']
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','kes_surat','kes_cek','kes_pesan','logs','uiVer']
           .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
       }
       cloudSiap = true; localStorage.setItem(PERNAH, '1'); sukses();
@@ -1086,6 +1086,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <div class="btn-group mb-3">
             <button class="btn btn-outline-primary" id="kesBtn_surat" onclick="kesTab('surat')">Surat SDL / SDP</button>
             <button class="btn btn-outline-primary" id="kesBtn_cek" onclick="kesTab('cek')">Cek Berkala Triwulan</button>
+            <button class="btn btn-outline-primary" id="kesBtn_verifikasi" onclick="kesTab('verifikasi')"><i class="bi bi-shield-check me-1"></i> Sudah Diverifikasi</button>
             <button class="btn btn-outline-primary" id="kesBtn_pesan" onclick="kesTab('pesan')"><i class="bi bi-send me-1"></i> Kirim Pesan</button>
           </div>
           <div id="kesTab_surat">
@@ -1109,6 +1110,15 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             </div>
             <div class="row g-2 mb-3" id="kesCardsCek"></div>
             <div id="kesTblCek"></div>
+          </div>
+          <div id="kesTab_verifikasi" class="d-none">
+            <div class="alert alert-info py-2 small">Daftar ini berisi data kesehatan yang diinput mandiri oleh karyawan. Tenaga kesehatan Klinik dapat memeriksa data, memberi catatan, lalu menetapkan hasil verifikasi.</div>
+            <div class="row g-2 mb-3">
+              <div class="col-md-3"><select class="form-select" id="kesVerifStatus" onchange="kesRenderVerifikasi()"><option value="pending">Menunggu Verifikasi</option><option value="verified">Sudah Diverifikasi</option><option value="revision">Perlu Perbaikan</option><option value="">Semua Status</option></select></div>
+              <div class="col-md-4"><input class="form-control" id="kesVerifCari" placeholder="Cari NIP / nama karyawan" oninput="kesRenderVerifikasi()"></div>
+            </div>
+            <div class="row g-2 mb-3" id="kesVerifCards"></div>
+            <div id="kesVerifTable"></div>
           </div>
           <div id="kesTab_pesan" class="d-none">
             <div class="row g-3">
@@ -4431,7 +4441,12 @@ function kesSimpanCek(){
   if (Object.values(c).every(v => v === null) && !kesV('kesCGol')) return alert('Isi minimal satu data pemeriksaan.');
   if (!kesV('kesCTgl')) return alert('Tanggal pemeriksaan wajib diisi.');
   const list = DB.get('kes_cek', []), id = karId + '_' + periode, i = list.findIndex(x => String(x.id) === id);
-  const obj = { id, karId: kar.id, nik: kar.nik, jk: kar.jk || '', periode, tgl: kesV('kesCTgl'), ...c, golDarah: kesV('kesCGol'), sumber: kl ? 'klinik' : 'mandiri', by: currentUser.nama, at: todayStr() };
+  const obj = { ...(i >= 0 ? list[i] : {}), id, karId: kar.id, nik: kar.nik, jk: kar.jk || '', periode, tgl: kesV('kesCTgl'), ...c, golDarah: kesV('kesCGol'), sumber: kl ? 'klinik' : 'mandiri', by: currentUser.nama, at: todayStr(),
+    verifStatus: kl ? 'verified' : 'pending',
+    verifBy: kl ? currentUser.nama : '',
+    verifAt: kl ? todayStr() : '',
+    verifCatatan: kl ? 'Diperiksa oleh tenaga kesehatan Klinik.' : ''
+  };
   if (i >= 0) list[i] = obj; else list.push(obj);
   DB.set('kes_cek', list);
   addLog('Cek Berkala Kesehatan', `${kar.nama} - ${periode} (${obj.sumber})`);
@@ -4459,23 +4474,25 @@ function initKesehatan(){
        <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('kesFile').click()"><i class="bi bi-file-earmark-excel me-1"></i> Import Migrasi</button>
        <button class="btn btn-sm btn-outline-secondary" onclick="kesTemplate()"><i class="bi bi-download me-1"></i> Template Excel</button>` : '';
   document.getElementById('kesBtn_pesan').style.display = canC ? '' : 'none';
+  document.getElementById('kesBtn_verifikasi').style.display = kesBolehEdit('v') ? '' : 'none';
   const sel = document.getElementById('kesPeriode');
   if (sel && !sel.options.length) sel.innerHTML = kesDaftarPeriode().map(p => `<option value="${p}">${kesPeriodeLabel(p)}</option>`).join('');
   kesIsiDept();
   kesTab('surat');
 }
 function kesTab(t){
-  ['surat', 'cek', 'pesan'].forEach(x => {
+  ['surat', 'cek', 'verifikasi', 'pesan'].forEach(x => {
     document.getElementById('kesTab_' + x).classList.toggle('d-none', x !== t);
     document.getElementById('kesBtn_' + x).classList.toggle('active', x === t);
   });
   if (t === 'surat') kesRenderSurat();
   else if (t === 'cek') kesRenderCek();
+  else if (t === 'verifikasi') kesRenderVerifikasi();
   else kesPesanInit();
 }
 function kesRefresh(){
-  const aktif = ['surat', 'cek', 'pesan'].find(x => !document.getElementById('kesTab_' + x).classList.contains('d-none'));
-  if (aktif === 'surat') kesRenderSurat(); else if (aktif === 'cek') kesRenderCek(); else if (aktif === 'pesan') kesRenderPesanRiwayat();
+  const aktif = ['surat', 'cek', 'verifikasi', 'pesan'].find(x => !document.getElementById('kesTab_' + x).classList.contains('d-none'));
+  if (aktif === 'surat') kesRenderSurat(); else if (aktif === 'cek') kesRenderCek(); else if (aktif === 'verifikasi') kesRenderVerifikasi(); else if (aktif === 'pesan') kesRenderPesanRiwayat();
 }
 function kesRenderCek(){
   const per = kesV('kesPeriode') || kesPeriode(), full = kesKlinik(), canC = kesBolehEdit('c');
@@ -4499,6 +4516,37 @@ function kesRenderCek(){
     const c = cek.get(String(k.id)), cc = c ? { ...c, jk: c.jk || k.jk || '' } : null;
     return `<tr><td>${esc(k.nip)}</td><td>${esc(k.nama)}</td><td>${esc(k.dept || '-')}</td><td>${c ? `<span class="badge-soft active">Sudah (${tglID(c.tgl)})</span>` : '<span class="badge-soft inactive">Belum</span>'}</td>${full ? (c ? `<td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.gdp || '-'}</td><td>${c.kol || '-'}</td><td>${c.lp || '-'}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${kesBadge(cc)}</td>` : '<td colspan="9" class="text-muted">-</td>') : ''}<td>${c ? (c.sumber === 'klinik' ? 'Klinik' : 'Mandiri') : '-'}</td><td class="text-end text-nowrap">${full && c ? `<button class="btn btn-sm btn-outline-secondary" title="Riwayat kesehatan" onclick="kesRiwayat('${k.id}')"><i class="bi bi-journal-medical"></i></button> ` : ''}${canC ? `<button class="btn btn-sm btn-outline-primary" title="Input / koreksi" onclick="kesFormCek('${k.id}','${per}')"><i class="bi bi-pencil-square"></i></button>` : ''}</td></tr>`;
   }).join('') || `<tr><td colspan="16" class="text-center text-muted">Tidak ada data.</td></tr>`}</tbody></table></div>${kars.length > tampil.length ? `<div class="small text-muted text-center">Menampilkan ${tampil.length} dari ${kars.length}. Gunakan filter.</div>` : ''}`;
+}
+function kesRenderVerifikasi(){
+  if (!kesBolehEdit('v')) return;
+  const km = kesKarMap(), status = kesV('kesVerifStatus'), q = kesV('kesVerifCari').toLowerCase();
+  const list = DB.get('kes_cek', []).filter(c => c.sumber === 'mandiri' || c.verifStatus)
+    .filter(c => (c.verifStatus || 'pending') === (status || (c.verifStatus || 'pending')) || !status)
+    .filter(c => { const k = km.get(String(c.karId)) || {}; return !q || (String(k.nama||'')+' '+String(k.nip||'')).toLowerCase().includes(q); })
+    .sort((a,b) => String(b.at||b.tgl).localeCompare(String(a.at||a.tgl)));
+  const n = st => list.filter(c => (c.verifStatus || 'pending') === st).length;
+  document.getElementById('kesVerifCards').innerHTML =
+    kesKartu('bi-hourglass-split','Menunggu',n('pending'))+
+    kesKartu('bi-shield-check','Terverifikasi',n('verified'))+
+    kesKartu('bi-exclamation-circle','Perlu Perbaikan',n('revision'));
+  document.getElementById('kesVerifTable').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal Input</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Periode</th><th>Status</th><th>Verifikator / Catatan</th><th>Aksi</th></tr></thead><tbody>${list.map(c=>{
+    const k=km.get(String(c.karId))||{}, st=c.verifStatus||'pending';
+    const badge=st==='verified'?'<span class="badge-soft active">Terverifikasi</span>':st==='revision'?'<span class="badge-soft rej">Perlu Perbaikan</span>':'<span class="badge-soft pending">Menunggu Verifikasi</span>';
+    return `<tr><td>${tglID(c.at||c.tgl)}</td><td>${esc(k.nip||'-')}</td><td>${esc(k.nama||'-')}</td><td>${esc(k.dept||'-')}</td><td>${esc(kesPeriodeLabel(c.periode))}</td><td>${badge}</td><td><b>${esc(c.verifBy||'-')}</b><div class="small text-muted">${esc(c.verifCatatan||'-')}</div></td><td class="text-nowrap">${st!=='verified'?`<button class="btn btn-sm btn-success" onclick="kesSetVerifikasi('${esc(c.id)}','verified')"><i class="bi bi-check-lg"></i> Verifikasi</button> `:''}<button class="btn btn-sm btn-outline-warning" onclick="kesSetVerifikasi('${esc(c.id)}','revision')">Perlu Perbaikan</button></td></tr>`;
+  }).join('')||'<tr><td colspan="8" class="text-center text-muted">Belum ada data yang perlu ditampilkan.</td></tr>'}</tbody></table></div>`;
+}
+function kesSetVerifikasi(id, status){
+  if (!kesBolehEdit('e')) return toast('⛔ Hanya tenaga kesehatan Klinik yang dapat memverifikasi.');
+  const list=DB.get('kes_cek',[]), c=list.find(x=>String(x.id)===String(id)); if(!c) return;
+  const k=kesKarMap().get(String(c.karId))||{};
+  const label=status==='verified'?'Verifikasi data kesehatan':'Permintaan perbaikan data kesehatan';
+  const catatan=prompt(label+' untuk '+(k.nama||'karyawan')+'. Masukkan catatan (wajib untuk perbaikan):',status==='verified'?'Data telah diperiksa oleh tenaga kesehatan.':'Mohon lengkapi atau perbaiki data pemeriksaan.');
+  if(catatan===null) return;
+  if(status==='revision'&&!catatan.trim()) return alert('Catatan perbaikan wajib diisi.');
+  c.verifStatus=status; c.verifBy=currentUser.nama; c.verifAt=todayStr(); c.verifCatatan=catatan.trim();
+  DB.set('kes_cek',list); addLog('Verifikasi Data Kesehatan',`${k.nama||c.karId} - ${status}`);
+  toast(status==='verified'?'✅ Data kesehatan telah diverifikasi.':'Data dikembalikan untuk perbaikan.');
+  kesRenderVerifikasi(); if(document.getElementById('sec-kesehatansaya').classList.contains('active')) renderKesSaya();
 }
 function kesUnduhRekap(){
   const rows = window._kesRekap || [];
@@ -4610,7 +4658,7 @@ function renderKesSaya(){
   const sudahIni = cek.some(x => x.periode === kesPeriode());
   const sub = nama => { const x = st(nama); return x.status ? `<span class="badge-soft ${kesLv[x.lv]}">${esc(x.status)}</span>` : ''; };
   const pesanHtml = ps.length ? `<h6 class="fw-bold"><i class="bi bi-envelope-heart me-1"></i> Pesan dari Klinik ${ps.some(p => !p.dibaca) ? `<span class="badge bg-danger">${ps.filter(p => !p.dibaca).length} baru</span>` : ''}</h6><div class="mb-4">${ps.slice(0, 20).map(p => `<div class="border rounded-3 p-3 mb-2 ${p.dibaca ? '' : 'border-warning'}" ${p.dibaca ? '' : 'style="background:#FFF8E6"'}><div class="d-flex justify-content-between flex-wrap gap-1"><b>${esc(p.judul)}</b><span class="small text-muted">${tglID(p.tgl)} • ${esc(p.by || 'Klinik')} ${p.dibaca ? '' : '<span class="badge-soft pending">Baru</span>'}</span></div><div class="small mt-1" style="white-space:pre-line">${esc(p.isi)}</div></div>`).join('')}</div>` : '';
-  sec.innerHTML = `${pesanHtml}${sudahIni ? '' : `<div class="alert alert-warning py-2 small"><i class="bi bi-bell-fill me-1"></i> Anda belum mengisi cek berkala <b>${esc(kesPeriodeLabel(kesPeriode()))}</b>. Tekan tombol di kanan atas untuk mengisi.</div>`}
+  sec.innerHTML = `${pesanHtml}${sudahIni ? `<div class="alert ${c.verifStatus==='verified'?'alert-success':c.verifStatus==='revision'?'alert-danger':'alert-warning'} py-2 small"><b>Status verifikasi:</b> ${c.verifStatus==='verified'?'Terverifikasi oleh '+esc(c.verifBy||'Tenaga Kesehatan')+' pada '+tglID(c.verifAt):c.verifStatus==='revision'?'Perlu Perbaikan':'Menunggu Verifikasi Tenaga Kesehatan'}${c.verifCatatan?'<div class="mt-1">Catatan: '+esc(c.verifCatatan)+'</div>':''}</div>` : `<div class="alert alert-warning py-2 small"><i class="bi bi-bell-fill me-1"></i> Anda belum mengisi cek berkala <b>${esc(kesPeriodeLabel(kesPeriode()))}</b>. Tekan tombol di kanan atas untuk mengisi.</div>`}
     <div class="row g-3 mb-3">
       ${kesKartu('bi-droplet-fill', 'Golongan Darah', esc(c.golDarah || kar.golDarah || '-'))}
       ${kesKartu('bi-rulers', 'IMT', kesImt(c) ?? '-', `${c.tb || '-'} cm / ${c.bb || '-'} kg<br>${sub('Indeks Massa Tubuh (IMT)')}`)}
