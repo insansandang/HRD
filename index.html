@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.8.0';
+const APP_VER = '2.10.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -5899,7 +5899,25 @@ function openBestKaryawanPopup(manual){
 // ==================== 11. PAYROLL TERPISAH (JABATAN VS OPERATOR) & SLIP GAJI ESS ====================
 const rp = n => 'Rp ' + Math.round(+n || 0).toLocaleString('id-ID');
 
+// "Pengawas*" (bertanda bintang) masih tahap promosi → tetap Payroll Operator
+const pengawasPromosi = j => /^\s*pengawas\s*\*/i.test(String(j || ''));
+
+// Pindahkan slip Pengawas* yang terlanjur tersimpan di Payroll Jabatan
+function pindahkanPengawasPromosi(){
+  if (!canAccess('payroll_jabatan', 'e') && !canAccess('payroll_operator', 'e')) return;
+  const kars = DB.get('karyawan', []), runs = DB.get('payroll_runs', []); let n = 0;
+  runs.forEach(r => {
+    if (r.group !== 'jabatan') return;
+    const k = kars.find(x => String(x.id) === String(r.karId)) || kars.find(x => orangSama(x, r));
+    if (!pengawasPromosi(k ? k.jabatan : r.jabatan)) return;
+    if (runs.some(o => o !== r && o.group === 'operator' && o.periode === r.periode && orangSama(o, r))) return;
+    r.group = 'operator'; n++;
+  });
+  if (n) { DB.set('payroll_runs', runs); addLog('Pindah Kelompok Payroll', `${n} slip Pengawas* ke Payroll Operator`); }
+}
+
 function isOperatorEmp(a){
+  if (pengawasPromosi(a?.jabatan)) return true;
   const jab = String(a?.jabatan || '').toLowerCase().trim();
   const st = String(a?.statusKar || '').toLowerCase().trim();
   return jab.includes('operator') || st.includes('harian');
@@ -5933,8 +5951,10 @@ function renderPayrollSection(group){
   container.dataset.periode = curPeriode;
   const tab = container.dataset.tab || 'run';
 
+  pindahkanPengawasPromosi();
   const emps = getPayrollEmployeesByGroup(group);
-  const runs = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === curPeriode);
+  const runs = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === curPeriode)
+    .sort((a, b) => String(a.nama).localeCompare(String(b.nama), 'id'));
   const masterMap = DB.get('payroll_master', {});
 
   const totalNet = runs.reduce((s, r) => s + (+r.gajiBersih || 0), 0);
@@ -5965,7 +5985,7 @@ function renderPayrollSection(group){
 
     <ul class="nav form-tabs mb-3">
       <li class="nav-item"><button class="nav-link ${tab === 'run' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='run'" data-bs-toggle="tab" data-bs-target="#tabPrRun_${group}" type="button"><i class="bi bi-calculator me-1"></i> Proses &amp; Otorisasi Gaji (${formatPeriodeLabel(curPeriode)})</button></li>
-      <li class="nav-item"><button class="nav-link ${tab === 'cair' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='cair'" data-bs-toggle="tab" data-bs-target="#tabPrCair_${group}" type="button"><i class="bi bi-bank2 me-1"></i> Pencairan Gaji</button></li>
+      <li class="nav-item"><button class="nav-link ${tab === 'cair' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='cair'" data-bs-toggle="tab" data-bs-target="#tabPrCair_${group}" type="button"><i class="bi bi-search me-1"></i> Pencarian Gaji</button></li>
       <li class="nav-item"><button class="nav-link ${tab === 'master' ? 'active' : ''}" onclick="this.closest('.section').dataset.tab='master'" data-bs-toggle="tab" data-bs-target="#tabPrMaster_${group}" type="button"><i class="bi bi-sliders me-1"></i> Master Komponen Upah (${emps.length})</button></li>
     </ul>
 
@@ -6035,20 +6055,15 @@ function renderPayrollSection(group){
 
       <div class="tab-pane fade ${tab === 'cair' ? 'show active' : ''}" id="tabPrCair_${group}">
         <div class="panel">
-          <div class="panel-head"><h6><i class="bi bi-bank2 me-1"></i> Pencairan Gaji — ${formatPeriodeLabel(curPeriode)}</h6><span class="small text-muted">Hanya slip yang sudah <b>terotorisasi</b> yang dapat dicairkan</span></div>
+          <div class="panel-head"><h6><i class="bi bi-search me-1"></i> Pencarian Gaji — ${formatPeriodeLabel(curPeriode)}</h6></div>
           <div class="panel-body">
-            <div class="row g-2 mb-3 align-items-end">
-              <div class="col-6 col-md-3"><label class="form-label">Departemen</label><select class="form-select form-select-sm" id="pcDept_${group}" onchange="pcFilter('${group}')"></select></div>
-              <div class="col-6 col-md-3"><label class="form-label">Nama / NIK / NIP</label><input class="form-control form-control-sm" id="pcQ_${group}" placeholder="Cari nama atau NIK..." oninput="pcFilter('${group}')"></div>
-              <div class="col-6 col-md-2"><label class="form-label">Status</label><select class="form-select form-select-sm" id="pcSt_${group}" onchange="pcFilter('${group}')"><option value="">Semua</option><option value="belum">Belum Cair</option><option value="sudah">Sudah Cair</option></select></div>
-              <div class="col-6 col-md-2"><label class="form-label">Tanggal Cair</label><input type="date" class="form-control form-control-sm" id="pcTgl_${group}" value="${todayStr()}"></div>
-              <div class="col-12 col-md-2"><label class="form-label">Metode</label><select class="form-select form-select-sm" id="pcMet_${group}"><option>Transfer Bank</option><option>Tunai</option></select></div>
-            </div>
-            <div class="d-flex gap-2 flex-wrap mb-3">
-              ${canE ? `<button class="btn btn-sm btn-success" onclick="pcCairkan('${group}','terpilih')"><i class="bi bi-check2-square me-1"></i> Cairkan Terpilih</button>
-              <button class="btn btn-sm btn-primary-c" onclick="pcCairkan('${group}','semua')"><i class="bi bi-cash-stack me-1"></i> Cairkan Semua Hasil Filter</button>` : ''}
-              <button class="btn btn-sm btn-outline-primary" onclick="pcExport('${group}')"><i class="bi bi-file-excel me-1"></i> Export Excel (Daftar Transfer)</button>
-              <button class="btn btn-sm btn-outline-secondary" onclick="pcCetak('${group}')"><i class="bi bi-printer me-1"></i> Cetak Daftar</button>
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-md-5"><input class="form-control form-control-sm" id="pcQ_${group}" placeholder="Cari nama, NIK, atau NIP..." oninput="pcIsi('${group}')"></div>
+              <div class="col-12 col-md-3"><select class="form-select form-select-sm" id="pcDept_${group}" onchange="pcIsi('${group}')"></select></div>
+              <div class="col-12 col-md-4 d-flex gap-2">
+                <button class="btn btn-sm btn-outline-primary" onclick="pcExport('${group}')"><i class="bi bi-file-excel me-1"></i> Excel</button>
+                <button class="btn btn-sm btn-outline-secondary" onclick="pcCetak('${group}')"><i class="bi bi-printer me-1"></i> Cetak</button>
+              </div>
             </div>
             <div id="pcIsi_${group}"></div>
           </div>
@@ -6413,8 +6428,7 @@ function exportPayrollXLS(group){
 }
 
 
-// ==================== PENCAIRAN GAJI (PER DEPARTEMEN / NAMA / NIK) ====================
-const PC = { jabatan:{ sel:new Set() }, operator:{ sel:new Set() } };
+// ==================== PENCARIAN GAJI (NAMA / NIK / DEPARTEMEN) ====================
 const normTeks = v => String(v ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
 
 // Baris pencairan: slip terotorisasi + data karyawan terkini (NIK, departemen, rekening)
@@ -6422,7 +6436,7 @@ function pcBaris(group){
   const menuId = 'payroll_' + group;
   const periode = document.getElementById('sec-' + menuId)?.dataset.periode || todayStr().slice(0, 7);
   const kars = DB.get('karyawan', []), byId = new Map(kars.map(k => [String(k.id), k]));
-  return DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === periode && r.authorized === true).map(r => {
+  return DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === periode).map(r => {
     const k = byId.get(String(r.karId)) || kars.find(x => orangSama(x, r)) || null;
     return {
       r, k,
@@ -6434,16 +6448,14 @@ function pcBaris(group){
       bank: (k && k.bank) || r.bank || '',
       rek: (k && k.rek) || r.rek || ''
     };
-  }).sort((a, b) => String(a.dept).localeCompare(String(b.dept)) || String(a.r.nama).localeCompare(String(b.r.nama)));
+  }).sort((a, b) => String(a.r.nama).localeCompare(String(b.r.nama), 'id'));
 }
 function pcFiltered(group){
   const dept = document.getElementById('pcDept_' + group)?.value || '';
   const q = normTeks(document.getElementById('pcQ_' + group)?.value || '');
-  const st = document.getElementById('pcSt_' + group)?.value || '';
   return pcBaris(group).filter(x =>
     (!dept || normTeks(x.dept) === normTeks(dept)) &&
-    (!q || [x.r.nama, x.nik, x.nip].some(v => normTeks(v).includes(q))) &&
-    (!st || (st === 'sudah' ? !!x.r.cair : !x.r.cair)));
+    (!q || [x.r.nama, x.nik, x.nip].some(v => normTeks(v).includes(q))));
 }
 function pcSiapkan(group){
   const sel = document.getElementById('pcDept_' + group); if (!sel) return;
@@ -6451,90 +6463,29 @@ function pcSiapkan(group){
   const daftar = [];
   [...DB.get('depts', []), ...dipakai].forEach(d => { if (!daftar.some(x => normTeks(x) === normTeks(d))) daftar.push(d); });
   sel.innerHTML = '<option value="">Semua Departemen</option>' + daftar.map(d => `<option value="${esc(d)}">${esc(d)}</option>`).join('');
-  PC[group].sel.clear();
   pcIsi(group);
 }
-function pcFilter(group){ pcIsi(group); }
 function pcIsi(group){
   const box = document.getElementById('pcIsi_' + group); if (!box) return;
-  const menuId = 'payroll_' + group, canE = canAccess(menuId, 'e');
-  const semua = pcBaris(group), list = pcFiltered(group);
-  const draft = DB.get('payroll_runs', []).filter(r => r.group === group && r.periode === (document.getElementById('sec-' + menuId)?.dataset.periode) && !r.authorized).length;
-  const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
-  const sudah = list.filter(x => x.r.cair), belum = list.filter(x => !x.r.cair);
-  const sum = arr => arr.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
-  const selSet = PC[group].sel, idsList = new Set(list.map(x => x.r.id));
-  [...selSet].forEach(id => { if (!idsList.has(id)) selSet.delete(id); });
-  const semuaTerpilih = list.length > 0 && list.every(x => selSet.has(x.r.id));
+  const list = pcFiltered(group), total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
   box.innerHTML = `
-    <div class="row g-2 mb-3">
-      <div class="col-6 col-md-3"><div class="stat-card"><div><div class="lbl">Slip (hasil filter)</div><div class="val" style="font-size:18px">${list.length}</div><div class="sub">${rp(total)}</div></div></div></div>
-      <div class="col-6 col-md-3"><div class="stat-card c3"><div><div class="lbl">Sudah Cair</div><div class="val" style="font-size:18px">${sudah.length}</div><div class="sub">${rp(sum(sudah))}</div></div></div></div>
-      <div class="col-6 col-md-3"><div class="stat-card c4"><div><div class="lbl">Belum Cair</div><div class="val" style="font-size:18px">${belum.length}</div><div class="sub">${rp(sum(belum))}</div></div></div></div>
-      <div class="col-6 col-md-3"><div class="stat-card c2"><div><div class="lbl">Dipilih</div><div class="val" style="font-size:18px">${selSet.size}</div><div class="sub">dari ${list.length} slip</div></div></div></div>
-    </div>
-    ${draft ? `<div class="alert alert-warning py-2 small">${draft} slip periode ini masih <b>Draft</b> dan belum tampil di sini. Otorisasi dulu di tab Proses &amp; Otorisasi Gaji.</div>` : ''}
+    <div class="small text-muted mb-2"><b>${list.length}</b> karyawan · Total <b>${rp(total)}</b> · urut nama A–Z</div>
     <div class="table-responsive"><table class="table">
-      <thead><tr>
-        <th style="width:36px">${canE ? `<input type="checkbox" class="form-check-input" ${semuaTerpilih ? 'checked' : ''} onchange="pcPilihSemua('${group}', this.checked)">` : ''}</th>
-        <th>NIK / Nama</th><th>Dept &amp; Bagian</th><th>Bank / Rekening</th><th class="text-end">THP</th><th>Status Pencairan</th><th class="text-end">Aksi</th>
-      </tr></thead>
+      <thead><tr><th>Nama</th><th class="text-end">THP</th><th class="text-end">Slip</th><th>Dept &amp; Bagian</th><th>Bank / Rekening</th></tr></thead>
       <tbody>${list.length ? list.map(x => `<tr>
-        <td>${canE ? `<input type="checkbox" class="form-check-input" ${selSet.has(x.r.id) ? 'checked' : ''} onchange="pcPilih('${group}','${x.r.id}',this.checked)">` : ''}</td>
-        <td><div class="fw-bold">${esc(x.r.nama)}</div><div class="small text-muted">NIK: <code>${esc(x.nik || '-')}</code> · NIP: ${esc(x.nip || '-')}</div></td>
-        <td><div class="fw-semibold">${esc(x.dept || '-')}</div><div class="small text-muted">${esc(x.bagian || '-')}${x.jabatan ? ' · ' + esc(x.jabatan) : ''}</div></td>
-        <td>${x.rek ? `<div>${esc(x.bank || '-')}</div><div class="small text-muted"><code>${esc(x.rek)}</code></div>` : '<span class="text-danger small">Rekening belum diisi</span>'}</td>
-        <td class="text-end fw-bold text-primary">${rp(x.r.gajiBersih)}</td>
-        <td>${x.r.cair
-          ? `<span class="badge-soft active"><i class="bi bi-check-circle-fill me-1"></i>Sudah Cair</span><div style="font-size:10.5px" class="text-muted mt-1">${tglID(x.r.cairAt)} · ${esc(x.r.cairMetode || '-')} · ${esc(x.r.cairBy || '-')}</div>`
-          : `<span class="badge-soft pending"><i class="bi bi-hourglass-split me-1"></i>Belum Cair</span>`}</td>
-        <td class="text-end text-nowrap">
-          <button class="btn btn-sm btn-outline-secondary" onclick="lihatSlipGajiModal('${x.r.id}')" title="Lihat Slip"><i class="bi bi-eye"></i></button>
-          ${canE ? (x.r.cair
-            ? `<button class="btn btn-sm btn-outline-warning" onclick="pcBatal('${group}','${x.r.id}')" title="Batalkan Pencairan"><i class="bi bi-arrow-counterclockwise"></i></button>`
-            : `<button class="btn btn-sm btn-success" onclick="pcCairSatu('${group}','${x.r.id}')"><i class="bi bi-cash-coin me-1"></i>Cairkan</button>`) : ''}
-        </td></tr>`).join('') : `<tr><td colspan="7" class="text-center text-muted py-4">${semua.length ? 'Tidak ada data yang cocok dengan filter.' : 'Belum ada slip terotorisasi pada periode ini.'}</td></tr>`}
+        <td><div class="fw-bold">${esc(x.r.nama)}</div><div class="small text-muted">NIP: ${esc(x.nip || '-')}<br>NIK: ${esc(x.nik || '-')}</div></td>
+        <td class="text-end fw-bold text-primary text-nowrap">${rp(x.r.gajiBersih)}</td>
+        <td class="text-end"><button class="btn btn-sm btn-outline-secondary" onclick="lihatSlipGajiModal('${x.r.id}')" title="Lihat Slip"><i class="bi bi-eye"></i></button></td>
+        <td><div class="fw-semibold">${esc(x.dept || '-')}</div><div class="small text-muted">${esc(x.bagian || '-')}</div></td>
+        <td>${x.rek ? `${esc(x.bank || '-')}<div class="small text-muted"><code>${esc(x.rek)}</code></div>` : '-'}</td>
+      </tr>`).join('') : '<tr><td colspan="5" class="text-center text-muted py-4">Data tidak ditemukan.</td></tr>'}
       </tbody></table></div>`;
 }
-function pcPilih(group, id, on){ on ? PC[group].sel.add(id) : PC[group].sel.delete(id); pcIsi(group); }
-function pcPilihSemua(group, on){ const s = PC[group].sel; pcFiltered(group).forEach(x => on ? s.add(x.r.id) : s.delete(x.r.id)); pcIsi(group); }
 
-function pcTerapkan(group, ids, cair){
-  const menuId = 'payroll_' + group;
-  if (!canAccess(menuId, 'e')) { toast('⛔ Anda tidak memiliki hak mengubah status pencairan.'); return 0; }
-  const tgl = document.getElementById('pcTgl_' + group)?.value || todayStr();
-  const met = document.getElementById('pcMet_' + group)?.value || 'Transfer Bank';
-  const set = new Set(ids), runs = DB.get('payroll_runs', []); let n = 0;
-  runs.forEach(r => {
-    if (!set.has(r.id) || r.authorized !== true) return;
-    if (cair) { if (r.cair) return; r.cair = true; r.cairAt = tgl; r.cairMetode = met; r.cairBy = currentUser.nama; }
-    else { if (!r.cair) return; r.cair = false; r.cairAt = ''; r.cairMetode = ''; r.cairBy = ''; }
-    n++;
-  });
-  if (n) {
-    DB.set('payroll_runs', runs);
-    addLog(cair ? 'Pencairan Gaji' : 'Batal Pencairan Gaji', `${n} slip (${group}) periode ${document.getElementById('sec-' + menuId)?.dataset.periode || ''}`);
-  }
-  PC[group].sel.clear();
-  pcIsi(group);
-  return n;
-}
-function pcCairSatu(group, id){ const n = pcTerapkan(group, [id], true); if (n) toast('✅ Gaji dicairkan.'); }
-function pcBatal(group, id){ if (!confirm('Batalkan status pencairan slip ini?')) return; pcTerapkan(group, [id], false); toast('Status pencairan dibatalkan.'); }
-function pcCairkan(group, mode){
-  const list = pcFiltered(group).filter(x => !x.r.cair && (mode === 'semua' || PC[group].sel.has(x.r.id)));
-  if (!list.length) { alert(mode === 'semua' ? 'Tidak ada slip belum cair pada hasil filter.' : 'Pilih dulu slip yang belum cair (centang di tabel).'); return; }
-  const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
-  const tanpaRek = list.filter(x => !x.rek).length;
-  if (!confirm(`Cairkan ${list.length} slip dengan total ${rp(total)}?` + (tanpaRek ? `\n\n⚠ ${tanpaRek} karyawan belum punya nomor rekening.` : ''))) return;
-  const n = pcTerapkan(group, list.map(x => x.r.id), true);
-  toast(`✅ ${n} slip ditandai sudah dicairkan.`);
-}
 function pcRowsExport(group){
   return pcFiltered(group).map((x, i) => ({
     No: i + 1, NIK: x.nik, NIP: x.nip, Nama: x.r.nama, Departemen: x.dept, Bagian: x.bagian, Jabatan: x.jabatan,
-    Bank: x.bank, No_Rekening: String(x.rek || ''), THP: +x.r.gajiBersih || 0,
-    Status_Pencairan: x.r.cair ? 'Sudah Cair' : 'Belum Cair', Tanggal_Cair: x.r.cairAt || '', Metode: x.r.cairMetode || ''
+    Bank: x.bank, No_Rekening: String(x.rek || ''), THP: +x.r.gajiBersih || 0
   }));
 }
 function pcExport(group){
@@ -6542,8 +6493,8 @@ function pcExport(group){
   if (!rows.length) { alert('Tidak ada data untuk diexport.'); return; }
   const periode = document.getElementById('sec-payroll_' + group)?.dataset.periode || '';
   const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Pencairan');
-  XLSX.writeFile(wb, `Pencairan_${group}_${periode}.xlsx`);
+  XLSX.utils.book_append_sheet(wb, ws, 'Gaji');
+  XLSX.writeFile(wb, `Gaji_${group}_${periode}.xlsx`);
 }
 function pcCetak(group){
   const list = pcFiltered(group);
@@ -6552,12 +6503,12 @@ function pcCetak(group){
   const dept = document.getElementById('pcDept_' + group)?.value || 'Semua Departemen';
   const total = list.reduce((a, x) => a + (+x.r.gajiBersih || 0), 0);
   const w = window.open('', '_blank'); if (!w) { alert('Izinkan pop-up untuk mencetak.'); return; }
-  w.document.write(`<title>Daftar Pencairan Gaji</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:4px 6px}th{background:#eee}.r{text-align:right}h3{margin:0 0 4px}</style>
-    <h3>Daftar Pencairan Gaji — ${group === 'operator' ? 'Operator' : 'Jabatan'}</h3>
+  w.document.write(`<title>Daftar Gaji</title><style>body{font-family:Arial,sans-serif;font-size:12px;margin:18px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #444;padding:4px 6px}th{background:#eee}.r{text-align:right}h3{margin:0 0 4px}</style>
+    <h3>Daftar Gaji — ${group === 'operator' ? 'Operator' : 'Jabatan'}</h3>
     <div>Periode: <b>${esc(formatPeriodeLabel(periode))}</b> · Departemen: <b>${esc(dept)}</b> · Dicetak: ${esc(tglID(todayStr()))}</div><br>
-    <table><thead><tr><th>No</th><th>NIK</th><th>Nama</th><th>Departemen</th><th>Bank</th><th>No. Rekening</th><th>THP</th><th>Status</th><th>Tanda Tangan</th></tr></thead><tbody>
-    ${list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.nik)}</td><td>${esc(x.r.nama)}</td><td>${esc(x.dept)}</td><td>${esc(x.bank)}</td><td>${esc(x.rek)}</td><td class="r">${Math.round(+x.r.gajiBersih || 0).toLocaleString('id-ID')}</td><td>${x.r.cair ? 'Cair ' + esc(tglID(x.r.cairAt)) : 'Belum'}</td><td></td></tr>`).join('')}
-    <tr><th colspan="6" class="r">TOTAL</th><th class="r">${Math.round(total).toLocaleString('id-ID')}</th><th colspan="2"></th></tr></tbody></table>`);
+    <table><thead><tr><th>No</th><th>NIK</th><th>Nama</th><th>Departemen</th><th>Bank</th><th>No. Rekening</th><th>THP</th><th>Tanda Tangan</th></tr></thead><tbody>
+    ${list.map((x, i) => `<tr><td>${i + 1}</td><td>${esc(x.nik)}</td><td>${esc(x.r.nama)}</td><td>${esc(x.dept)}</td><td>${esc(x.bank)}</td><td>${esc(x.rek)}</td><td class="r">${Math.round(+x.r.gajiBersih || 0).toLocaleString('id-ID')}</td><td></td></tr>`).join('')}
+    <tr><th colspan="6" class="r">TOTAL</th><th class="r">${Math.round(total).toLocaleString('id-ID')}</th><th></th></tr></tbody></table>`);
   w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
 }
 
@@ -6661,7 +6612,7 @@ function renderSlipSaya(){
     <td class="text-end">${rp(r.totalPendapatan)}</td>
     <td class="text-end text-danger">-${rp(r.totalPotongan)}</td>
     <td class="text-end fw-extrabold text-success">${rp(r.gajiBersih)}</td>
-    <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div>${r.cair ? `<div style="font-size:10.5px" class="text-success fw-semibold"><i class="bi bi-cash-coin me-1"></i>Dicairkan ${tglID(r.cairAt)}</div>` : ''}</td>
+    <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div></td>
     <td class="text-end"><button class="btn btn-sm btn-primary-c" onclick="lihatSlipGajiModal('${r.id}')"><i class="bi bi-eye me-1"></i> Lihat &amp; Cetak Slip</button></td>
   </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">${esc(infoSlipKosong(allAuthorized.length))}<div class="mt-2"><button class="btn btn-sm btn-outline-primary" onclick="muatUlangSlip()"><i class="bi bi-arrow-repeat me-1"></i> Muat Ulang Data</button></div></td></tr>`;
 }
