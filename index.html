@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.11.0';
+const APP_VER = '2.12.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -1073,6 +1073,63 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <div class="table-responsive"><table class="table">
             <thead><tr><th style="width:34px"><input type="checkbox" class="form-check-input" id="kliAll" onchange="kliPilihSemua(this.checked)"></th><th>Tanggal</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Shift</th><th>Status</th><th>Keterangan</th><th class="text-end">Aksi</th></tr></thead>
             <tbody id="tblKlinik"></tbody></table></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KESEHATAN: ADMINISTRASI SDL/SDP (KLINIK) -->
+    <div class="section" id="sec-kesehatan">
+      <div class="panel">
+        <div class="panel-head"><h6><i class="bi bi-clipboard2-pulse me-1"></i> Administrasi Kesehatan - SDL / SDP (Unit Klinik)</h6><div class="d-flex gap-2 flex-wrap" id="kesAksi"></div></div>
+        <div class="panel-body">
+          <div class="alert alert-info py-2 small" id="kesInfoAkses"></div>
+          <div class="btn-group mb-3">
+            <button class="btn btn-outline-primary" id="kesBtn_surat" onclick="kesTab('surat')">Surat SDL / SDP</button>
+            <button class="btn btn-outline-primary" id="kesBtn_cek" onclick="kesTab('cek')">Cek Berkala Triwulan</button>
+          </div>
+          <div id="kesTab_surat">
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-md-4"><input class="form-control" id="kesCari" placeholder="Cari nama / NIP / no. surat" oninput="kesRenderSurat()"></div>
+              <div class="col-6 col-md-2"><select class="form-select" id="kesJenis" onchange="kesRenderSurat()"><option value="">Semua Jenis</option><option value="SDL">SDL</option><option value="SDP">SDP</option></select></div>
+              <div class="col-6 col-md-3"><input type="date" class="form-control" id="kesDari" onchange="kesRenderSurat()" title="Dari tanggal"></div>
+              <div class="col-6 col-md-3"><input type="date" class="form-control" id="kesSampai" onchange="kesRenderSurat()" title="Sampai tanggal"></div>
+            </div>
+            <div class="row g-2 mb-3" id="kesCards"></div>
+            <div id="kesTblSurat"></div>
+          </div>
+          <div id="kesTab_cek" class="d-none">
+            <div class="row g-2 mb-3">
+              <div class="col-12 col-md-5"><select class="form-select" id="kesPeriode" onchange="kesRenderCek()"></select></div>
+              <div class="col-12 col-md-4"><input class="form-control" id="kesCariCek" placeholder="Cari nama / NIP" oninput="kesRenderCek()"></div>
+            </div>
+            <div class="row g-2 mb-3" id="kesCardsCek"></div>
+            <div id="kesTblCek"></div>
+          </div>
+          <input type="file" id="kesFile" accept=".xlsx,.xls,.csv" class="d-none" onchange="kesImport(this)">
+        </div>
+      </div>
+    </div>
+
+    <!-- KESEHATAN: PROFIL KESEHATAN SAYA (KARYAWAN) -->
+    <div class="section" id="sec-kesehatansaya">
+      <div class="panel">
+        <div class="panel-head"><h6><i class="bi bi-heart-pulse-fill me-1"></i> Profil Kesehatan Saya</h6>
+          <button class="btn btn-sm btn-primary-c fw-bold" onclick="kesFormCek(currentUser.karyawanId, kesPeriode())"><i class="bi bi-plus-circle me-1"></i> Isi / Perbarui Cek Triwulan Ini</button>
+        </div>
+        <div class="panel-body" id="kesSayaIsi"></div>
+      </div>
+    </div>
+
+    <!-- KESEHATAN: REKAP SDL/SDP TIM (KEPALA SEKSI / KEPALA BAGIAN) -->
+    <div class="section" id="sec-kesehatantim">
+      <div class="panel">
+        <div class="panel-head"><h6><i class="bi bi-people me-1"></i> Rekap SDL / SDP Tim</h6>
+          <select class="form-select form-select-sm" id="kesTimTahun" style="width:auto" onchange="renderKesTim()"><option value="">Semua Tahun</option></select>
+        </div>
+        <div class="panel-body">
+          <div class="alert alert-info py-2 small">Hanya menampilkan total surat SDL/SDP dan jumlah hari tidak masuk. Isi keterangan sakit bersifat rahasia dan hanya dapat dilihat unit Klinik.</div>
+          <div class="row g-2 mb-3" id="kesTimCards"></div>
+          <div id="kesTimTbl"></div>
         </div>
       </div>
     </div>
@@ -2229,6 +2286,9 @@ const MENU_CATALOG = [
   { id:'idcard', label:'Cetak ID Card', icon:'bi-person-vcard', group:'Kepegawaian', render:()=>renderIdCard() },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
   { id:'klinik', label:'Verifikasi Sakit (Klinik)', icon:'bi-heart-pulse', group:'Kepegawaian' },
+  { id:'kesehatan', label:'Administrasi Kesehatan (SDL/SDP)', icon:'bi-clipboard2-pulse', group:'Kepegawaian' },
+  { id:'kesehatansaya', label:'Profil Kesehatan Saya', icon:'bi-heart-pulse-fill', group:'Layanan Saya' },
+  { id:'kesehatantim', label:'Rekap SDL/SDP Tim', icon:'bi-people', group:'Layanan Saya' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
   { id:'payroll_jabatan', label:'Payroll Karyawan Jabatan', icon:'bi-cash-stack', group:'Payroll & Penggajian' },
@@ -2329,6 +2389,9 @@ function lengkapiRoles(){
     isi('idcard',   {v:adm?1:0,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('pengumuman', {v:1,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('klinik', adm ? {v:1,c:0,e:1,d:0} : Z());
+  isi('kesehatan', n === 'Klinik' ? {v:1,c:1,e:1,d:1} : (n === 'Admin HRD' ? {v:1,c:0,e:0,d:0} : Z()));
+  isi('kesehatansaya', (ess || n === 'Klinik') ? {v:1,c:1,e:1,d:0} : Z());
+  isi('kesehatantim', (n === 'Kepala Seksi' || n === 'Kepala Bagian') ? {v:1,c:0,e:0,d:0} : Z());
     isi('slipsaya', {v:ess?1:0,c:0,e:0,d:0});
     isi('payroll_jabatan',  sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
     isi('payroll_operator', sa ? {v:1,c:1,e:1,d:1} : (view ? {v:1,c:0,e:0,d:0} : Z()));
@@ -2510,7 +2573,7 @@ function getRolePerms(roleName){
 }
 function canAccess(menuId, action = 'v'){
   if (!currentUser) return false;
-  if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya'].includes(menuId);
+  if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya','kesehatansaya','kesehatantim'].includes(menuId);
   let perms = getRolePerms(currentUser.role);
   if (perms[menuId] === undefined && !_rolesDiperiksa[menuId]) {
     // data role (mis. hasil sinkron cloud) belum punya entri menu ini → lengkapi lalu cek ulang
@@ -2831,6 +2894,9 @@ function goPage(pageId){
   if (pageId === 'karyawan') renderKaryawan();
   if (pageId === 'absensi') initAbsensiPage();
   if (pageId === 'klinik') initKlinik();
+  if (pageId === 'kesehatan') initKesehatan();
+  if (pageId === 'kesehatansaya') renderKesSaya();
+  if (pageId === 'kesehatantim') renderKesTim();
   if (pageId === 'cuti') renderCutiPage();
   if (pageId === 'karir') renderKarir();
   if (pageId === 'master') renderMaster();
@@ -4019,6 +4085,300 @@ function simpanSettingShift(){
   addLog('Setting Shift', `NS Geser ${cfg.nsGeser.bulan.length} bulan, ${tg.length} tingkat poin`);
   renderAbsensi();
   toast('✅ Setting shift & poin disimpan. Tampilan Absensi, Kinerja & Payroll langsung memakai aturan baru.');
+}
+
+// ==================== KESEHATAN: SDL/SDP, RIWAYAT & CEK BERKALA ====================
+// Data: kes_surat (SDL/SDP + keterangan sakit) dan kes_cek (cek berkala triwulan), relasi memakai karId/NIK.
+// Isi keterangan sakit (jenis sakit, obat) dan hasil cek HANYA ditampilkan untuk role Klinik dan karyawan yang bersangkutan.
+// Kepala Seksi/Bagian hanya melihat total SDL/SDP. HRD melihat rekap tanpa isi diagnosa.
+const kesKlinik = () => !!currentUser && currentUser.role === 'Klinik';
+const kesBolehEdit = a => kesKlinik() && canAccess('kesehatan', a);
+const kesV = id => (document.getElementById(id) || {}).value || '';
+const kesAktif = k => k.status !== 'nonaktif';
+const kesPad = n => String(n).padStart(2, '0');
+const kesKarMap = () => new Map(DB.get('karyawan', []).map(k => [String(k.id), k]));
+const kesKarSaya = () => DB.get('karyawan', []).find(x => String(x.id) === String(currentUser.karyawanId));
+function kesPeriode(d){ const t = d ? new Date(d + 'T00:00:00') : new Date(); return t.getFullYear() + '-T' + (Math.floor(t.getMonth() / 3) + 1); }
+function kesPeriodeLabel(p){ const [y, t] = String(p).split('-T'); return `Triwulan ${t} ${y} (${['Jan-Mar','Apr-Jun','Jul-Sep','Okt-Des'][t - 1] || '-'})`; }
+function kesDaftarPeriode(n = 8){
+  const o = new Date(); let y = o.getFullYear(), t = Math.floor(o.getMonth() / 3) + 1; const r = [];
+  for (let i = 0; i < n; i++){ r.push(y + '-T' + t); if (--t < 1){ t = 4; y--; } }
+  return r;
+}
+function kesTambahHari(tgl, n){
+  const p = String(tgl).slice(0, 10).split('-'), d = new Date(+p[0], +p[1] - 1, +p[2] + n);
+  return `${d.getFullYear()}-${kesPad(d.getMonth() + 1)}-${kesPad(d.getDate())}`;
+}
+function kesParseTgl(v){
+  if (typeof v === 'number' && v > 20000) return new Date(Math.round((v - 25569) * 86400000)).toISOString().slice(0, 10);
+  const s = String(v ?? '').trim(); if (!s) return '';
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/); if (m) return `${m[1]}-${kesPad(m[2])}-${kesPad(m[3])}`;
+  m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m) return `${m[3].length === 2 ? '20' + m[3] : m[3]}-${kesPad(m[2])}-${kesPad(m[1])}`;
+  if (/^\d{5}$/.test(s)) return new Date(Math.round((+s - 25569) * 86400000)).toISOString().slice(0, 10);
+  return '';
+}
+function kesImt(c){ return c.tb && c.bb ? +(c.bb / Math.pow(c.tb / 100, 2)).toFixed(1) : null; }
+// Penanda hanya sebagai pengingat, bukan diagnosis
+function kesPenanda(c){
+  const r = [], imt = kesImt(c);
+  if (imt !== null){ if (imt < 18.5) r.push('IMT kurang'); else if (imt >= 30) r.push('IMT obesitas'); else if (imt >= 25) r.push('IMT berlebih'); }
+  if (c.sis && c.dia){ if (c.sis >= 140 || c.dia >= 90) r.push('Tensi tinggi'); else if (c.sis < 90 || c.dia < 60) r.push('Tensi rendah'); }
+  if (c.sat && c.sat < 95) r.push('Saturasi rendah');
+  return r;
+}
+const kesBadge = c => { const p = kesPenanda(c); return p.length ? p.map(x => `<span class="badge-soft pending">${x}</span>`).join(' ') : '<span class="badge-soft active">Tanpa penanda</span>'; };
+const kesTensi = c => c.sis && c.dia ? `${c.sis}/${c.dia}` : '-';
+
+function kesModal(id, judul, isi, aksi, besar){
+  let m = document.getElementById(id);
+  if (!m){ m = document.createElement('div'); m.className = 'modal fade'; m.id = id; m.tabIndex = -1; document.body.appendChild(m); }
+  m.innerHTML = `<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable ${besar ? 'modal-xl' : ''}"><div class="modal-content"><div class="modal-header"><h6 class="modal-title">${judul}</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">${isi}</div>${aksi ? `<div class="modal-footer">${aksi}</div>` : ''}</div></div>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+const kesTutup = id => { const m = document.getElementById(id); if (m) bootstrap.Modal.getOrCreateInstance(m).hide(); };
+const kesKartu = (ico, l, v, sub) => `<div class="col-6 col-md-3"><div class="stat-card"><div class="ico"><i class="bi ${ico}"></i></div><div><div class="lbl">${l}</div><div class="val">${v}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div></div></div>`;
+
+function kesTabelSurat(list, full){
+  if (!list.length) return '<div class="text-muted small p-3">Belum ada data.</div>';
+  return `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal</th><th>Jenis</th><th>No. Surat</th>${full ? '<th>Jenis Sakit</th><th>Obat</th>' : ''}<th class="text-center">Hari</th><th>Sumber</th></tr></thead><tbody>${list.map(s => `<tr><td>${tglID(s.tanggal)}</td><td><span class="badge-soft ${s.jenis === 'SDP' ? 'info' : 'pending'}">${esc(s.jenis)}</span></td><td>${esc(s.noSurat || '-')}</td>${full ? `<td>${esc(s.jenisSakit || '-')}</td><td>${esc(s.obat || '-')}</td>` : ''}<td class="text-center">${+s.hari || 0}</td><td>${s.sumber === 'migrasi' ? 'Migrasi' : 'Input'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function kesTabelCek(list){
+  if (!list.length) return '<div class="text-muted small p-3">Belum ada data cek berkala.</div>';
+  return `<div class="table-responsive"><table class="table"><thead><tr><th>Periode</th><th>Tanggal</th><th>TB (cm)</th><th>BB (kg)</th><th>IMT</th><th>Tensi</th><th>Saturasi</th><th>Gol. Darah</th><th>Penanda</th><th>Sumber</th></tr></thead><tbody>${list.map(c => `<tr><td>${esc(kesPeriodeLabel(c.periode))}</td><td>${tglID(c.tgl)}</td><td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${esc(c.golDarah || '-')}</td><td>${kesBadge(c)}</td><td>${c.sumber === 'klinik' ? 'Klinik' : 'Mandiri'}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+// ---------- Halaman admin Klinik ----------
+function initKesehatan(){
+  const kl = kesKlinik();
+  document.getElementById('kesInfoAkses').innerHTML = kl
+    ? '<b>Mode Klinik:</b> Anda dapat melihat dan mengelola surat SDL/SDP, keterangan sakit (jenis sakit, obat) dan hasil cek berkala.'
+    : '<b>Mode terbatas:</b> hanya rekap SDL/SDP (jenis surat, tanggal, jumlah hari). Isi keterangan sakit, obat dan hasil cek berkala hanya dapat dilihat oleh unit Klinik.';
+  document.getElementById('kesAksi').innerHTML = kesBolehEdit('c')
+    ? `<button class="btn btn-sm btn-primary-c fw-bold" onclick="kesFormSurat()"><i class="bi bi-plus-circle me-1"></i> Input SDL / SDP</button>
+       <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('kesFile').click()"><i class="bi bi-file-earmark-excel me-1"></i> Import Migrasi</button>
+       <button class="btn btn-sm btn-outline-secondary" onclick="kesTemplate()"><i class="bi bi-download me-1"></i> Template Excel</button>` : '';
+  const sel = document.getElementById('kesPeriode');
+  if (sel && !sel.options.length) sel.innerHTML = kesDaftarPeriode().map(p => `<option value="${p}">${kesPeriodeLabel(p)}</option>`).join('');
+  kesTab('surat');
+}
+function kesTab(t){
+  ['surat', 'cek'].forEach(x => {
+    document.getElementById('kesTab_' + x).classList.toggle('d-none', x !== t);
+    document.getElementById('kesBtn_' + x).classList.toggle('active', x === t);
+  });
+  t === 'surat' ? kesRenderSurat() : kesRenderCek();
+}
+function kesRenderSurat(){
+  const full = kesKlinik(), canE = kesBolehEdit('e'), canD = kesBolehEdit('d');
+  const q = kesV('kesCari').toLowerCase(), jn = kesV('kesJenis'), d1 = kesV('kesDari'), d2 = kesV('kesSampai');
+  const km = kesKarMap();
+  const list = DB.get('kes_surat', []).filter(s => {
+    const k = km.get(String(s.karId)) || {};
+    return (!jn || s.jenis === jn) && (!d1 || s.tanggal >= d1) && (!d2 || s.tanggal <= d2) &&
+      (!q || (String(k.nama || '') + ' ' + String(k.nip || '') + ' ' + String(s.noSurat || '')).toLowerCase().includes(q));
+  }).sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)));
+  const n = j => list.filter(s => s.jenis === j).length, hari = list.reduce((t, s) => t + (+s.hari || 0), 0);
+  document.getElementById('kesCards').innerHTML = kesKartu('bi-file-earmark-medical', 'SDL (Dokter Luar)', n('SDL')) + kesKartu('bi-building-add', 'SDP (Dokter Perusahaan)', n('SDP')) + kesKartu('bi-calendar-x', 'Total Hari Tidak Masuk', hari) + kesKartu('bi-journal-text', 'Total Surat', list.length);
+  const tampil = list.slice(0, 400), kol = full ? 11 : 9;
+  document.getElementById('kesTblSurat').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Jenis</th><th>No. Surat</th>${full ? '<th>Jenis Sakit</th><th>Obat</th>' : ''}<th class="text-center">Hari</th><th>Sumber</th><th></th></tr></thead><tbody>${tampil.length ? tampil.map(s => {
+    const k = km.get(String(s.karId)) || {};
+    return `<tr><td>${tglID(s.tanggal)}</td><td>${esc(k.nip || '-')}</td><td>${esc(k.nama || '(karyawan tidak ditemukan)')}</td><td>${esc(k.dept || '-')}</td><td><span class="badge-soft ${s.jenis === 'SDP' ? 'info' : 'pending'}">${esc(s.jenis)}</span></td><td>${esc(s.noSurat || '-')}</td>${full ? `<td>${esc(s.jenisSakit || '-')}</td><td>${esc(s.obat || '-')}</td>` : ''}<td class="text-center">${+s.hari || 0}</td><td>${s.sumber === 'migrasi' ? 'Migrasi' : 'Input'}</td><td class="text-end text-nowrap">${full ? `<button class="btn btn-sm btn-outline-primary" title="Riwayat kesehatan" onclick="kesRiwayat('${s.karId}')"><i class="bi bi-journal-medical"></i></button> ` : ''}${canE ? `<button class="btn btn-sm btn-outline-secondary" onclick="kesFormSurat('${s.id}')"><i class="bi bi-pencil"></i></button> ` : ''}${canD ? `<button class="btn btn-sm btn-outline-danger" onclick="kesHapusSurat('${s.id}')"><i class="bi bi-trash"></i></button>` : ''}</td></tr>`;
+  }).join('') : `<tr><td colspan="${kol}" class="text-center text-muted">Belum ada data.</td></tr>`}</tbody></table></div>${list.length > tampil.length ? `<div class="small text-muted text-center">Menampilkan ${tampil.length} dari ${list.length} data. Persempit dengan filter.</div>` : ''}`;
+}
+function kesFormSurat(id){
+  if (!kesBolehEdit(id ? 'e' : 'c')) { toast('⛔ Hanya unit Klinik yang dapat mengelola surat kesehatan.'); return; }
+  const s = id ? DB.get('kes_surat', []).find(x => String(x.id) === String(id)) : null;
+  if (id && !s) return;
+  const km = kesKarMap(), kar = s ? km.get(String(s.karId)) : null;
+  const opsi = DB.get('karyawan', []).filter(kesAktif).sort((a, b) => String(a.nama).localeCompare(b.nama)).map(k => `<option value="${esc(k.nip)} - ${esc(k.nama)}"></option>`).join('');
+  kesModal('kesModalSurat', s ? 'Edit Surat Keterangan' : 'Input Surat Keterangan SDL / SDP', `
+    <input type="hidden" id="kesFId" value="${s ? esc(s.id) : ''}">
+    <div class="row g-2">
+      <div class="col-12"><label class="form-label">Karyawan (ketik NIP / nama)</label><input class="form-control" id="kesFKar" list="kesDl" value="${kar ? esc(kar.nip + ' - ' + kar.nama) : ''}" autocomplete="off"><datalist id="kesDl">${opsi}</datalist></div>
+      <div class="col-6"><label class="form-label">Jenis Surat</label><select class="form-select" id="kesFJenis"><option value="SDL" ${s && s.jenis === 'SDL' ? 'selected' : ''}>SDL - Surat Dokter Luar</option><option value="SDP" ${s && s.jenis === 'SDP' ? 'selected' : ''}>SDP - Surat Dokter Perusahaan</option></select></div>
+      <div class="col-6"><label class="form-label">Tanggal Mulai Sakit</label><input type="date" class="form-control" id="kesFTgl" value="${s ? esc(s.tanggal) : todayStr()}"></div>
+      <div class="col-6"><label class="form-label">Jumlah Hari Tidak Masuk</label><input type="number" min="0" max="365" class="form-control" id="kesFHari" value="${s ? +s.hari || 0 : 1}"></div>
+      <div class="col-6"><label class="form-label">No. Surat (opsional)</label><input class="form-control" id="kesFNo" value="${s ? esc(s.noSurat || '') : ''}"></div>
+      <div class="col-12"><label class="form-label">Dokter / Faskes (opsional)</label><input class="form-control" id="kesFDokter" value="${s ? esc(s.dokter || '') : ''}"></div>
+      <div class="col-12"><label class="form-label">Jenis Sakit</label><input class="form-control" id="kesFSakit" value="${s ? esc(s.jenisSakit || '') : ''}"></div>
+      <div class="col-12"><label class="form-label">Obat</label><input class="form-control" id="kesFObat" value="${s ? esc(s.obat || '') : ''}"></div>
+    </div>`, '<button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c fw-bold" onclick="kesSimpanSurat()">Simpan</button>');
+}
+function kesSimpanSurat(){
+  const id = kesV('kesFId'), nip = kesV('kesFKar').split(' - ')[0].trim();
+  const kar = DB.get('karyawan', []).find(k => String(k.nip) === nip);
+  const tgl = kesV('kesFTgl'), hari = parseInt(kesV('kesFHari'), 10);
+  if (!kar) return alert('Pilih karyawan dari daftar (format: NIP - Nama).');
+  if (!tgl) return alert('Tanggal wajib diisi.');
+  if (!(hari >= 0 && hari <= 365)) return alert('Jumlah hari tidak masuk harus 0 sampai 365.');
+  if (!kesV('kesFSakit').trim()) return alert('Jenis sakit wajib diisi.');
+  const list = DB.get('kes_surat', []), old = id ? list.find(x => String(x.id) === String(id)) : null;
+  const obj = { ...(old || {}), id: old ? old.id : uid(), karId: kar.id, nik: kar.nik, jenis: kesV('kesFJenis'), noSurat: kesV('kesFNo').trim(), tanggal: tgl, hari,
+    dokter: kesV('kesFDokter').trim(), jenisSakit: kesV('kesFSakit').trim(), obat: kesV('kesFObat').trim(), sumber: old ? old.sumber : 'input', by: currentUser.nama, at: todayStr() };
+  if (old) list[list.indexOf(old)] = obj; else list.push(obj);
+  DB.set('kes_surat', list);
+  addLog(old ? 'Edit Surat Kesehatan' : 'Tambah Surat Kesehatan', `${obj.jenis} - ${kar.nama} (${kar.nip})`);
+  kesTutup('kesModalSurat'); kesRenderSurat(); toast('✅ Surat tersimpan.');
+  if (!old) kesCocokkanAbsensi(obj);
+}
+function kesHapusSurat(id){
+  if (!kesBolehEdit('d')) return;
+  if (!confirm('Hapus surat keterangan ini?')) return;
+  DB.set('kes_surat', DB.get('kes_surat', []).filter(x => String(x.id) !== String(id)));
+  addLog('Hapus Surat Kesehatan', 'id ' + id); kesRenderSurat();
+}
+// Surat baru otomatis menawarkan pengesahan absensi "Sakit - menunggu Klinik" pada rentang tanggalnya
+function kesCocokkanAbsensi(s){
+  if (!(s.hari >= 1)) return;
+  const akhir = kesTambahHari(s.tanggal, s.hari - 1), abs = DB.get('absensi', []);
+  const cocok = abs.filter(r => String(r.karId) === String(s.karId) && r.klinik === 'menunggu' && r.tgl >= s.tanggal && r.tgl <= akhir);
+  if (!cocok.length) return;
+  if (!confirm(`Ada ${cocok.length} data absensi "Sakit - menunggu Klinik" pada ${tglID(s.tanggal)} s.d. ${tglID(akhir)}.\nSahkan otomatis berdasarkan surat ${s.jenis} ini?`)) return;
+  cocok.forEach(r => { r.klinik = 'sah'; r.kliBy = currentUser.nama; r.kliAt = todayStr(); r.status = 'Sakit'; r.ket = `Sakit - disahkan Klinik (${s.jenis})`; });
+  DB.set('absensi', abs); addLog('Verifikasi Klinik', `Sah ${cocok.length} data via ${s.jenis}`); toast(`✅ ${cocok.length} data absensi disahkan.`);
+}
+function kesTemplate(){
+  const rows = [{ NIK: '3204011505920001', NIP: '2460-0001', Jenis: 'SDL', Tanggal: '15/03/2026', No_Surat: '', Jenis_Sakit: 'Demam', Obat: 'Paracetamol', Jumlah_Hari: 2, Dokter_Faskes: '' }];
+  const ws = XLSX.utils.json_to_sheet(rows), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'SDL_SDP');
+  XLSX.writeFile(wb, 'Template_Migrasi_SDL_SDP.xlsx');
+}
+async function kesImport(input){
+  const f = input.files[0]; input.value = ''; if (!f) return;
+  if (!kesBolehEdit('c')) return toast('⛔ Hanya unit Klinik yang dapat mengimpor data.');
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: '' });
+    const kars = DB.get('karyawan', []), list = DB.get('kes_surat', []);
+    const byNik = new Map(kars.map(k => [String(k.nik).trim(), k])), byNip = new Map(kars.map(k => [String(k.nip).trim(), k]));
+    const ada = new Set(list.map(s => [s.karId, s.jenis, s.tanggal, s.noSurat || ''].join('|')));
+    const ambil = (r, ...nama) => { for (const n of nama){ const key = Object.keys(r).find(k => k.trim().toLowerCase().replace(/[\s_\/]+/g, '_') === n); if (key && String(r[key]).trim() !== '') return r[key]; } return ''; };
+    let baru = 0, dobel = 0; const gagal = [];
+    let nid = uid();
+    rows.forEach((r, i) => {
+      const nik = String(ambil(r, 'nik')).trim(), nip = String(ambil(r, 'nip')).trim();
+      const k = (nik && byNik.get(nik)) || (nip && byNip.get(nip));
+      const jenis = String(ambil(r, 'jenis')).trim().toUpperCase(), tgl = kesParseTgl(ambil(r, 'tanggal'));
+      if (!k || !['SDL', 'SDP'].includes(jenis) || !tgl){ gagal.push(i + 2); return; }
+      const no = String(ambil(r, 'no_surat')).trim(), kunci = [k.id, jenis, tgl, no].join('|');
+      if (ada.has(kunci)){ dobel++; return; }
+      ada.add(kunci);
+      list.push({ id: nid++, karId: k.id, nik: k.nik, jenis, noSurat: no, tanggal: tgl, hari: Math.max(0, parseInt(ambil(r, 'jumlah_hari', 'hari'), 10) || 0),
+        dokter: String(ambil(r, 'dokter_faskes', 'dokter')).trim(), jenisSakit: String(ambil(r, 'jenis_sakit', 'diagnosa')).trim(), obat: String(ambil(r, 'obat')).trim(),
+        sumber: 'migrasi', by: currentUser.nama, at: todayStr() });
+      baru++;
+    });
+    if (baru) { DB.set('kes_surat', list); addLog('Import Surat Kesehatan', `${baru} baris migrasi`); }
+    kesRenderSurat();
+    alert(`Import selesai.\n\nBaris baru: ${baru}\nDilewati (sudah ada): ${dobel}\nGagal (karyawan/jenis/tanggal tidak valid): ${gagal.length}${gagal.length ? '\nBaris Excel: ' + gagal.slice(0, 30).join(', ') + (gagal.length > 30 ? ' ...' : '') : ''}`);
+  } catch (e) { console.error(e); alert('File tidak bisa dibaca: ' + e.message); }
+}
+function kesRenderCek(){
+  const per = kesV('kesPeriode') || kesPeriode(), full = kesKlinik(), canC = kesBolehEdit('c'), q = kesV('kesCariCek').toLowerCase();
+  const cek = new Map(DB.get('kes_cek', []).filter(c => c.periode === per).map(c => [String(c.karId), c]));
+  const kars = DB.get('karyawan', []).filter(kesAktif).filter(k => !q || (String(k.nama) + ' ' + String(k.nip)).toLowerCase().includes(q)).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+  const sudah = kars.filter(k => cek.has(String(k.id))).length;
+  document.getElementById('kesCardsCek').innerHTML = kesKartu('bi-people', 'Karyawan Aktif', kars.length) + kesKartu('bi-check2-circle', 'Sudah Mengisi', sudah) + kesKartu('bi-hourglass-split', 'Belum Mengisi', kars.length - sudah);
+  const tampil = kars.slice(0, 400);
+  document.getElementById('kesTblCek').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>NIP</th><th>Nama</th><th>Departemen</th><th>Status</th>${full ? '<th>TB</th><th>BB</th><th>IMT</th><th>Tensi</th><th>Sat.</th><th>Penanda</th>' : ''}<th>Sumber</th><th></th></tr></thead><tbody>${tampil.map(k => {
+    const c = cek.get(String(k.id));
+    return `<tr><td>${esc(k.nip)}</td><td>${esc(k.nama)}</td><td>${esc(k.dept || '-')}</td><td>${c ? `<span class="badge-soft active">Sudah (${tglID(c.tgl)})</span>` : '<span class="badge-soft inactive">Belum</span>'}</td>${full ? (c ? `<td>${c.tb || '-'}</td><td>${c.bb || '-'}</td><td>${kesImt(c) ?? '-'}</td><td>${kesTensi(c)}</td><td>${c.sat ? c.sat + '%' : '-'}</td><td>${kesBadge(c)}</td>` : '<td colspan="6" class="text-muted">-</td>') : ''}<td>${c ? (c.sumber === 'klinik' ? 'Klinik' : 'Mandiri') : '-'}</td><td class="text-end text-nowrap">${canC ? `<button class="btn btn-sm btn-outline-primary" onclick="kesFormCek('${k.id}','${per}')"><i class="bi bi-pencil-square"></i></button>` : ''}</td></tr>`;
+  }).join('') || `<tr><td colspan="12" class="text-center text-muted">Tidak ada data.</td></tr>`}</tbody></table></div>${kars.length > tampil.length ? `<div class="small text-muted text-center">Menampilkan ${tampil.length} dari ${kars.length}. Gunakan pencarian.</div>` : ''}`;
+}
+function kesRiwayat(karId){
+  if (!kesKlinik()) return;
+  const k = kesKarMap().get(String(karId)); if (!k) return;
+  const sur = DB.get('kes_surat', []).filter(s => String(s.karId) === String(karId)).sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)));
+  const cek = DB.get('kes_cek', []).filter(c => String(c.karId) === String(karId)).sort((a, b) => String(b.periode).localeCompare(String(a.periode)));
+  addLog('Lihat Riwayat Kesehatan', `${k.nama} (${k.nip})`);
+  kesModal('kesModalRiwayat', `Riwayat Kesehatan - ${esc(k.nama)}`, `<div class="small text-muted mb-2">NIP ${esc(k.nip)} • ${esc(k.dept || '-')} • Total: SDL ${sur.filter(s => s.jenis === 'SDL').length}, SDP ${sur.filter(s => s.jenis === 'SDP').length}, ${sur.reduce((t, s) => t + (+s.hari || 0), 0)} hari tidak masuk</div><h6 class="fw-bold">Surat Keterangan SDL / SDP</h6>${kesTabelSurat(sur, true)}<h6 class="fw-bold mt-3">Cek Berkala</h6>${kesTabelCek(cek)}`, '<button class="btn btn-secondary" data-bs-dismiss="modal">Tutup</button>', true);
+}
+
+// ---------- Cek berkala (dipakai Klinik dan karyawan sendiri) ----------
+function kesFormCek(karId, periode){
+  const kar = kesKarMap().get(String(karId)); if (!kar) return;
+  const kl = kesKlinik();
+  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c'));
+  if (!boleh) { toast('⛔ Anda tidak memiliki hak mengisi data ini.'); return; }
+  if (!kl) periode = kesPeriode();
+  const c = DB.get('kes_cek', []).find(x => String(x.id) === karId + '_' + periode) || {};
+  const gol = c.golDarah || kar.golDarah || '';
+  kesModal('kesModalCek', `Cek Berkala - ${esc(kar.nama)}`, `
+    <div class="small text-muted mb-2">${esc(kesPeriodeLabel(periode))}</div>
+    <input type="hidden" id="kesCKar" value="${esc(karId)}"><input type="hidden" id="kesCPer" value="${esc(periode)}">
+    <div class="row g-2">
+      <div class="col-12"><label class="form-label">Tanggal Pemeriksaan</label><input type="date" class="form-control" id="kesCTgl" value="${esc(c.tgl || todayStr())}"></div>
+      <div class="col-6"><label class="form-label">Tinggi Badan (cm)</label><input type="number" step="0.1" class="form-control" id="kesCTb" value="${c.tb || ''}"></div>
+      <div class="col-6"><label class="form-label">Berat Badan (kg)</label><input type="number" step="0.1" class="form-control" id="kesCBb" value="${c.bb || ''}"></div>
+      <div class="col-6"><label class="form-label">Tensi Sistolik (mmHg)</label><input type="number" class="form-control" id="kesCSis" value="${c.sis || ''}"></div>
+      <div class="col-6"><label class="form-label">Tensi Diastolik (mmHg)</label><input type="number" class="form-control" id="kesCDia" value="${c.dia || ''}"></div>
+      <div class="col-6"><label class="form-label">Saturasi Oksigen (%)</label><input type="number" class="form-control" id="kesCSat" value="${c.sat || ''}"></div>
+      <div class="col-6"><label class="form-label">Golongan Darah</label><select class="form-select" id="kesCGol"><option value="">- Pilih -</option>${['A', 'B', 'AB', 'O'].map(g => `<option ${gol === g ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
+    </div>
+    <div class="small text-muted mt-2">Penanda pada hasil hanya pengingat, bukan diagnosis. Hubungi Klinik bila ada keluhan.</div>`,
+    '<button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c fw-bold" onclick="kesSimpanCek()">Simpan</button>');
+}
+function kesSimpanCek(){
+  const karId = kesV('kesCKar'), periode = kesV('kesCPer'), kl = kesKlinik();
+  const kar = kesKarMap().get(String(karId)); if (!kar) return;
+  const boleh = kl ? kesBolehEdit('c') : (String(karId) === String(currentUser.karyawanId) && canAccess('kesehatansaya', 'c') && periode === kesPeriode());
+  if (!boleh) return toast('⛔ Anda tidak memiliki hak menyimpan data ini.');
+  const num = id => { const v = parseFloat(kesV(id)); return isNaN(v) ? null : v; };
+  const c = { tb: num('kesCTb'), bb: num('kesCBb'), sis: num('kesCSis'), dia: num('kesCDia'), sat: num('kesCSat') };
+  const cek = (v, a, b, nama) => v === null || (v >= a && v <= b) ? '' : `${nama} harus antara ${a} dan ${b}.`;
+  const salah = [cek(c.tb, 100, 220, 'Tinggi badan'), cek(c.bb, 20, 250, 'Berat badan'), cek(c.sis, 60, 260, 'Sistolik'), cek(c.dia, 30, 160, 'Diastolik'), cek(c.sat, 50, 100, 'Saturasi')].filter(Boolean);
+  if (salah.length) return alert(salah.join('\n'));
+  if ((c.sis === null) !== (c.dia === null)) return alert('Isi sistolik dan diastolik bersamaan.');
+  if (Object.values(c).every(v => v === null) && !kesV('kesCGol')) return alert('Isi minimal satu data pemeriksaan.');
+  if (!kesV('kesCTgl')) return alert('Tanggal pemeriksaan wajib diisi.');
+  const list = DB.get('kes_cek', []), id = karId + '_' + periode, i = list.findIndex(x => String(x.id) === id);
+  const obj = { id, karId: kar.id, nik: kar.nik, periode, tgl: kesV('kesCTgl'), ...c, golDarah: kesV('kesCGol'), sumber: kl ? 'klinik' : 'mandiri', by: currentUser.nama, at: todayStr() };
+  if (i >= 0) list[i] = obj; else list.push(obj);
+  DB.set('kes_cek', list);
+  addLog('Cek Berkala Kesehatan', `${kar.nama} - ${periode} (${obj.sumber})`);
+  kesTutup('kesModalCek'); toast('✅ Data cek berkala tersimpan.');
+  if (document.getElementById('sec-kesehatansaya').classList.contains('active')) renderKesSaya();
+  if (document.getElementById('sec-kesehatan').classList.contains('active')) kesRenderCek();
+}
+
+// ---------- Profil Kesehatan Saya (karyawan) ----------
+function renderKesSaya(){
+  const kar = kesKarSaya(), sec = document.getElementById('kesSayaIsi');
+  if (!kar) { sec.innerHTML = '<div class="p-4 text-center text-muted">Data karyawan Anda tidak ditemukan. Hubungi HRD.</div>'; return; }
+  const cek = DB.get('kes_cek', []).filter(c => String(c.karId) === String(kar.id)).sort((a, b) => String(b.periode).localeCompare(String(a.periode)));
+  const sur = DB.get('kes_surat', []).filter(s => String(s.karId) === String(kar.id)).sort((a, b) => String(b.tanggal).localeCompare(String(a.tanggal)));
+  const c = cek[0] || {}, sdl = sur.filter(s => s.jenis === 'SDL').length, sdp = sur.filter(s => s.jenis === 'SDP').length, hari = sur.reduce((t, s) => t + (+s.hari || 0), 0);
+  const sudahIni = cek.some(x => x.periode === kesPeriode());
+  sec.innerHTML = `${sudahIni ? '' : `<div class="alert alert-warning py-2 small"><i class="bi bi-bell-fill me-1"></i> Anda belum mengisi cek berkala <b>${esc(kesPeriodeLabel(kesPeriode()))}</b>. Tekan tombol di kanan atas untuk mengisi.</div>`}
+    <div class="row g-3 mb-3">
+      ${kesKartu('bi-droplet-fill', 'Golongan Darah', esc(c.golDarah || kar.golDarah || '-'))}
+      ${kesKartu('bi-rulers', 'Tinggi / Berat', `${c.tb || '-'} / ${c.bb || '-'}`, `IMT ${kesImt(c) ?? '-'}`)}
+      ${kesKartu('bi-activity', 'Tensi Darah', kesTensi(c), 'mmHg')}
+      ${kesKartu('bi-lungs', 'Saturasi', c.sat ? c.sat + '%' : '-', c.periode ? esc(kesPeriodeLabel(c.periode)) : '')}
+      ${kesKartu('bi-file-earmark-medical', 'Total SDL', sdl)}
+      ${kesKartu('bi-building-add', 'Total SDP', sdp)}
+      ${kesKartu('bi-calendar-x', 'Hari Tidak Masuk (Sakit)', hari)}
+    </div>
+    ${cek[0] ? `<div class="mb-3">Penanda terakhir: ${kesBadge(c)}</div>` : ''}
+    <h6 class="fw-bold">Riwayat Cek Berkala</h6><div class="mb-4">${kesTabelCek(cek)}</div>
+    <h6 class="fw-bold">Riwayat Surat Keterangan (SDL / SDP)</h6>${kesTabelSurat(sur, true)}`;
+}
+
+// ---------- Rekap SDL/SDP tim (Kepala Seksi / Kepala Bagian): hanya total, tanpa diagnosa ----------
+function renderKesTim(){
+  const prof = getApprovalProfile(currentUser), sel = document.getElementById('kesTimTahun');
+  const surat = DB.get('kes_surat', []), cur = sel.value;
+  sel.innerHTML = '<option value="">Semua Tahun</option>' + [...new Set(surat.map(s => String(s.tanggal).slice(0, 4)))].sort().reverse().map(t => `<option>${t}</option>`).join('');
+  sel.value = cur;
+  const th = sel.value;
+  const kars = DB.get('karyawan', []).filter(k => kesAktif(k) && prof.dept && k.dept === prof.dept && (prof.isKabag || !prof.bagian || k.bagian === prof.bagian)).sort((a, b) => String(a.nama).localeCompare(String(b.nama)));
+  const rek = kars.map(k => {
+    const s = surat.filter(x => String(x.karId) === String(k.id) && (!th || String(x.tanggal).startsWith(th)));
+    return { k, sdl: s.filter(x => x.jenis === 'SDL').length, sdp: s.filter(x => x.jenis === 'SDP').length, hari: s.reduce((t, x) => t + (+x.hari || 0), 0) };
+  });
+  const tot = f => rek.reduce((t, r) => t + r[f], 0);
+  document.getElementById('kesTimCards').innerHTML = kesKartu('bi-file-earmark-medical', 'Total SDL', tot('sdl')) + kesKartu('bi-building-add', 'Total SDP', tot('sdp')) + kesKartu('bi-calendar-x', 'Total Hari Tidak Masuk', tot('hari')) + kesKartu('bi-people', 'Jumlah Karyawan', rek.length);
+  document.getElementById('kesTimTbl').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>NIP</th><th>Nama</th><th>Bagian</th><th class="text-center">SDL</th><th class="text-center">SDP</th><th class="text-center">Total Surat</th><th class="text-center">Hari Tidak Masuk</th></tr></thead><tbody>${rek.length ? rek.map(r => `<tr><td>${esc(r.k.nip)}</td><td>${esc(r.k.nama)}</td><td>${esc(r.k.bagian || '-')}</td><td class="text-center">${r.sdl}</td><td class="text-center">${r.sdp}</td><td class="text-center fw-bold">${r.sdl + r.sdp}</td><td class="text-center">${r.hari}</td></tr>`).join('') : '<tr><td colspan="7" class="text-center text-muted">Tidak ada karyawan pada lingkup Anda.</td></tr>'}</tbody></table></div>`;
 }
 
 // ==================== VERIFIKASI SAKIT (UNIT KLINIK) ====================
