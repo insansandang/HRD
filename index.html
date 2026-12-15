@@ -3674,6 +3674,13 @@ const STATUS_SCAN = ['Hadir','Terlambat','Pulang Cepat','Telat & Pulang Cepat'];
 // Scan tidak lengkap (masuk / pulang kosong): poin harian di bawah 50 agar pengurangnya paling besar dibanding terlambat/pulang cepat
 const getPoinTidakLengkap = () => { const v = DB.get('poinTidakLengkap', null); return (v !== null && v !== '' && +v >= 0 && +v < 50) ? +v : 40; };
 const SHIFT_LABEL = { pagi:'Pagi', siang:'Siang', malam:'Malam', nonshift:'Non-Shift' };
+// Karyawan dengan jadwal variabel: shift ditentukan otomatis dari pasangan jam masuk/pulang.
+// Tambahkan NIP lain ke daftar ini bila memiliki pola kerja Pagi / Non-Shift / Siang bergantian.
+const NIP_JADWAL_VARIABEL = ['2512'];
+function jadwalVariabel(k){
+  const nip = String(k?.nip || '').replace(/\D/g, '').replace(/^0+/, '');
+  return NIP_JADWAL_VARIABEL.includes(nip);
+}
 // Arti kode keterangan pada laporan mesin
 const KODE_ABSEN = {
   'nr':{k:'kerja',shift:'nonshift',arti:'Normal (Non-Shift)'}, 'nrs':{k:'kerja',shift:'nonshift',arti:'Normal (Non-Shift)'},
@@ -3748,7 +3755,10 @@ function tebakShift(jamIn, jamOut, satpam, tgl){
 }
 function nilaiJadwal(jamIn, jamOut, kar, tgl, shiftKey){
   const satpam = adalahSatpam(kar); let sh = shiftKey, diduga = false;
-  if (!sh || !SHIFT_LABEL[sh]) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
+  // Untuk jadwal variabel, abaikan kode shift tetap dari impor/manual dan pilih jadwal
+  // yang paling dekat dengan kedua jam scan agar penilaian mengikuti shift aktual hari itu.
+  if (jadwalVariabel(kar)) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
+  else if (!sh || !SHIFT_LABEL[sh]) { sh = tebakShift(jamIn, jamOut, satpam, tgl); diduga = true; }
   return Object.assign({ sh, diduga }, hitungAbsensiShift(sh, satpam, jamIn, jamOut, tgl));
 }
 // Nilai efektif sebuah baris absensi (status, menit, poin) dari jam scan + jadwal yang berlaku
