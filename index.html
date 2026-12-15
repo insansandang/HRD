@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.5.0';
+const APP_VER = '2.6.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -1546,7 +1546,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
               <input type="file" id="karFotoFile" accept="image/*" hidden onchange="handleFotoKaryawan(event)">
             </div>
             <div class="alert alert-light border mt-3 small mb-0">
-              <b>Info Login ESS:</b><br>Akun dibuat <b>otomatis</b> dari Data Profil Karyawan. <b>Username</b> = NIP (login juga bisa memakai NIK), password awal <code>password123</code>; karyawan <b>wajib membuat password baru</b> saat login pertama.
+              <b>Info Login ESS:</b><br>Akun dibuat <b>otomatis</b> dari Data Profil Karyawan. <b>Username</b> = NIP (login juga bisa memakai NIK), password awal = <b>NIK (KTP) 16 digit</b>; karyawan <b>wajib membuat password baru</b> saat login pertama.
             </div>
           </div>
           <div class="col-lg-9">
@@ -1947,7 +1947,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <input type="hidden" id="uId">
         <div class="mb-3"><label class="form-label">Username *</label><input class="form-control" id="uUsername"></div>
         <div class="mb-3"><label class="form-label">Nama Lengkap *</label><input class="form-control" id="uNama"></div>
-        <div class="mb-3"><label class="form-label">Password *</label><input type="text" class="form-control" id="uPassword" value="password123"></div>
+        <div class="mb-3"><label class="form-label">Password *</label><input type="text" class="form-control" id="uPassword" value=""></div>
         <div class="mb-3"><label class="form-label">Role / Otoritas *</label><select class="form-select" id="uRole" onchange="toggleUserScopeFields()"></select></div>
         <div class="row g-2 mb-3" id="boxUserScope">
           <div class="col-6">
@@ -2596,10 +2596,11 @@ document.getElementById('loginForm').addEventListener('submit', e => {
     if (cocok.length === 1) {
       const k = cocok[0];
       cand = users.find(x => String(x.karyawanId) === String(k.id));
-      if (!cand && k.status === 'aktif' && p === PASS_AWAL) { cand = buatAkunKaryawan(k, users); users.push(cand); }
+      if (!cand && k.status === 'aktif' && p && p === nikKtp(k.nik)) { cand = buatAkunKaryawan(k, users); users.push(cand); }
     }
   }
-  const found = cand && cand.password === p ? cand : null;
+  if (cand && cand.karyawanId) pakaiNik(cand, DB.get('karyawan', []).find(k => String(k.id) === String(cand.karyawanId)));
+  const found = cand && p && cand.password === p ? cand : null;
   const err = document.getElementById('loginErr');
   if (!found){ err.textContent = 'Username / NIP atau password salah.'; err.classList.remove('d-none'); return; }
   if (!found.active){ err.textContent = 'Akun ini sedang dinonaktifkan oleh Admin.'; err.classList.remove('d-none'); return; }
@@ -2742,7 +2743,7 @@ function popupAwalLogin(){
 }
 
 // ===== WAJIB GANTI PASSWORD SAAT LOGIN PERTAMA (masih memakai password awal) =====
-function perluGantiPass(u){ return !!u && (u.wajibGanti === true || u.password === PASS_AWAL); }
+function perluGantiPass(u){ return !!u && (u.wajibGanti === true || u.password === PASS_LAMA); }
 function bukaPassAwal(){
   ['paBaru','paKonf'].forEach(i => { const e = document.getElementById(i); e.value = ''; e.type = 'password'; });
   document.getElementById('paLihat').checked = false;
@@ -2754,7 +2755,8 @@ function simpanPassAwal(){
   const b = document.getElementById('paBaru').value, k = document.getElementById('paKonf').value, err = document.getElementById('paErr');
   const salah = m => { err.textContent = m; err.classList.remove('d-none'); };
   if (b.length < 6) return salah('Password baru minimal 6 karakter.');
-  if (b === PASS_AWAL) return salah('Password baru tidak boleh sama dengan password awal.');
+  const kSaya = DB.get('karyawan', []).find(k => String(k.id) === String(currentUser.karyawanId));
+  if (b === PASS_LAMA || (kSaya && b === nikKtp(kSaya.nik))) return salah('Password baru tidak boleh sama dengan NIK atau password lama.');
   if (b !== k) return salah('Ulangi password tidak sama.');
   const users = DB.get('users', []);
   const u = users.find(x => x.id === currentUser.id);
@@ -4870,11 +4872,19 @@ function detectRoleFromJabatan(jab){
   return 'Karyawan';
 }
 
-const PASS_AWAL = 'password123';
+const PASS_LAMA = 'password123';
+// Password awal karyawan = NIK (KTP) 16 digit. Password buatan karyawan sendiri tidak diubah.
+function pakaiNik(u, k){
+  if (!u || !k) return false;
+  const nik = nikKtp(k.nik), p = String(u.password || '');
+  if (!(p === PASS_LAMA || p === '' || (u.wajibGanti && /^\d{16}$/.test(p))) || p === nik) return false;
+  u.password = nik; u.wajibGanti = true;   // NIK belum valid → kosong (belum bisa login)
+  return true;
+}
 function buatAkunKaryawan(a, users){
   let id = uid(); while (users.some(u => u.id === id)) id++;   // uid() bisa kembar bila dibuat massal
   return {
-    id, username: a.nip || nikKtp(a.nik), password: PASS_AWAL, wajibGanti: true, nama: a.nama,
+    id, username: a.nip || nikKtp(a.nik), password: nikKtp(a.nik), wajibGanti: true, nama: a.nama,
     role: detectRoleFromJabatan(a.jabatan), type: 'karyawan', karyawanId: a.id,
     dept: a.dept || '', bagian: a.bagian || '',
     active: a.status === 'aktif' ? 1 : 0, lastLogin: null
@@ -4896,6 +4906,7 @@ function syncUserKaryawan(silent){
       set(ex, 'bagian', a.bagian || '');
       if (['Karyawan','Kepala Seksi','Kepala Bagian'].includes(ex.role)) set(ex, 'role', autoRole);
       set(ex, 'active', a.status === 'aktif' ? 1 : 0);
+      if (pakaiNik(ex, a)) changed = true;
     } else {
       const un = a.nip || nikKtp(a.nik);
       if (!un || users.some(u => String(u.username).toLowerCase() === String(un).toLowerCase())) return;
@@ -4971,7 +4982,7 @@ function openUserModal(id){
     document.getElementById('modalUserTitle').textContent = 'Tambah User Admin / Atasan Bagian';
     document.getElementById('uUsername').value = '';
     document.getElementById('uNama').value = '';
-    document.getElementById('uPassword').value = 'password123';
+    document.getElementById('uPassword').value = '';
     document.getElementById('uRole').value = 'Admin HRD';
     document.getElementById('uDept').value = '';
     updateBagianOptions('uDept', 'uBagian', '');
@@ -5609,23 +5620,11 @@ function renderKinerja(){
         cardSaya('Skor Saya Tahun Ini', `Tahun ${thn}`, mine(hitungSkorPeriode('tahun', bulan)), 'c3', 'tahun', bulan)
       : '<div class="col-12"><div class="alert alert-warning mb-0">Akun Anda belum terhubung ke data karyawan, sehingga skor kinerja belum bisa ditampilkan. Hubungi HRD.</div></div>';
   } else {
-    const renderDeptTop = (title, sub, items, cls) => {
-      const groups = top3PerDepartemen(items);
-      const body = groups.length ? groups.map(g => `
-        <div class="col-12"><div class="border rounded-3 p-2 bg-white">
-          <div class="fw-bold text-primary mb-2"><i class="bi bi-building me-1"></i>${esc(g.dept)}</div>
-          <div class="d-flex flex-wrap gap-2">
-            ${g.items.map((it,i) => `<span class="badge ${i===0?'bg-warning text-dark':i===1?'bg-secondary':'bg-info text-dark'} p-2">${['🥇','🥈','🥉'][i]} ${esc(it.kar.nama)} · ${it.skorAkhir}</span>`).join('')}
-          </div>
-        </div></div>`).join('') : '<div class="col-12 text-muted small">Belum ada data penilaian.</div>';
-      return `<div class="col-12"><div class="stat-card ${cls}"><div class="w-100">
-        <div class="lbl">${title} · ${sub}</div><div class="row g-2 mt-1">${body}</div>
-      </div></div></div>`;
-    };
-    hi.innerHTML =
-      renderDeptTop('3 Karyawan Terbaik per Departemen', tglPanjang(todayStr()), hitungSkorPeriode('hari'), '') +
-      renderDeptTop('3 Karyawan Terbaik per Departemen', `${BULAN[bln - 1]} ${thn}`, hitungSkorPeriode('bulan', bulan), 'c2') +
-      renderDeptTop('3 Karyawan Terbaik per Departemen', `Tahun ${thn}`, hitungSkorPeriode('tahun', bulan), 'c3');
+    hi.innerHTML = [
+      { badge:'TERBAIK HARI INI', periode:tglPanjang(todayStr()), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari')) },
+      { badge:'TERBAIK BULAN INI', periode:`${BULAN[bln - 1]} ${thn}`, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan)) },
+      { badge:'TERBAIK TAHUN INI', periode:`Tahun ${thn}`, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan)) }
+    ].map(htmlPapanTerbaik).join('');
   }
 
   const allScored = hitungSkorPeriode(mode, bulan);
@@ -5810,29 +5809,8 @@ function toggleMuteBestPopup(checked){
   else localStorage.removeItem(APP_PREFIX + 'mute_best_popup');
 }
 
-function openBestKaryawanPopup(manual){
-  const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
-  if (!kars.length) return;
-  const mutedDate = localStorage.getItem(APP_PREFIX + 'mute_best_popup');
-  if (!manual && mutedDate === todayStr()) return;
-
-  const chk = document.getElementById('chkDontShowBestToday');
-  if (chk) chk.checked = (mutedDate === todayStr());
-
-  const today = todayStr();
-  const bulanNama = `${BULAN[new Date().getMonth()]} ${new Date().getFullYear()}`;
-  const tahunNama = `Tahun ${new Date().getFullYear()}`;
-  document.getElementById('bestPopupSubtitle').textContent = `${tglPanjang(today)} • ${bulanNama}`;
-
-  const selfView = kinerjaHanyaSaya();
-  const deptScope = selfView ? String(karyawanSaya()?.dept || '') : '';
-  const periods = [
-    { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari'), deptScope) },
-    { badge:'TERBAIK BULAN INI', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan'), deptScope) },
-    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun'), deptScope) }
-  ];
-
-  document.getElementById('bestKaryawanCards').innerHTML = periods.map(p => {
+// Dipakai bersama: popup karyawan & dasbor kinerja admin
+function htmlPapanTerbaik(p){
     const groupsHtml = p.groups.map(g => `
       <div class="col-12"><div class="rounded-4 p-3 border bg-white shadow-sm">
         <div class="fw-bold text-primary mb-3"><i class="bi bi-building me-1"></i>${esc(g.dept)}</div>
@@ -5860,7 +5838,31 @@ function openBestKaryawanPopup(manual){
       </div>
       <div class="row g-3">${groupsHtml || '<div class="col-12 text-muted text-center">Belum ada data penilaian untuk departemen ini.</div>'}</div>
     </div></div>`;
-  }).join('');
+  }
+
+function openBestKaryawanPopup(manual){
+  const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
+  if (!kars.length) return;
+  const mutedDate = localStorage.getItem(APP_PREFIX + 'mute_best_popup');
+  if (!manual && mutedDate === todayStr()) return;
+
+  const chk = document.getElementById('chkDontShowBestToday');
+  if (chk) chk.checked = (mutedDate === todayStr());
+
+  const today = todayStr();
+  const bulanNama = `${BULAN[new Date().getMonth()]} ${new Date().getFullYear()}`;
+  const tahunNama = `Tahun ${new Date().getFullYear()}`;
+  document.getElementById('bestPopupSubtitle').textContent = `${tglPanjang(today)} • ${bulanNama}`;
+
+  const selfView = kinerjaHanyaSaya();
+  const deptScope = selfView ? String(karyawanSaya()?.dept || '') : '';
+  const periods = [
+    { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari'), deptScope) },
+    { badge:'TERBAIK BULAN INI', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan'), deptScope) },
+    { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun'), deptScope) }
+  ];
+
+  document.getElementById('bestKaryawanCards').innerHTML = periods.map(htmlPapanTerbaik).join('');
 
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBestKaryawan')).show();
 }
