@@ -17,8 +17,47 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.24.0';
+const APP_VER = '2.25.0';
 
+// Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
+const Store = (function(){
+  const mem = new Map(); let db = null, antre = Promise.resolve();
+  const besar = k => k.includes('_absensi') || k.includes('__base_absensi');
+  const tx = fn => antre = antre.then(() => new Promise((ok, gagal) => {
+    const t = db.transaction('kv','readwrite'); fn(t.objectStore('kv'));
+    t.oncomplete = ok; t.onabort = t.onerror = () => gagal(t.error);
+  })).catch(e => alert('Gagal menyimpan data absensi di perangkat: ' + (e && e.message)));
+  const siap = new Promise(ok => {
+    if (typeof indexedDB === 'undefined') return ok();
+    const r = indexedDB.open('hris_store', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('kv');
+    r.onerror = () => ok();
+    r.onsuccess = () => {
+      db = r.result;
+      const c = db.transaction('kv').objectStore('kv').openCursor();
+      c.onerror = () => { db = null; ok(); };
+      c.onsuccess = () => {
+        const x = c.result;
+        if (x) { mem.set(x.key, x.value); return x.continue(); }
+        // pindahkan data lama; salinan lama dihapus setelah tersimpan
+        const lama = Object.keys(localStorage).filter(besar);
+        lama.forEach(k => { if (!mem.has(k)) mem.set(k, localStorage.getItem(k)); });
+        tx(s => lama.forEach(k => s.put(mem.get(k), k))).then(() => {
+          if (lama.length) lama.forEach(k => localStorage.removeItem(k));
+          try { navigator.storage.persist(); } catch(e) {}
+          ok();
+        });
+      };
+    };
+  });
+  return {
+    siap,
+    getItem: k => db && besar(k) ? (mem.has(k) ? mem.get(k) : null) : localStorage.getItem(k),
+    setItem(k, v){ if (db && besar(k)) { mem.set(k, v); tx(s => s.put(v, k)); } else localStorage.setItem(k, v); },
+    selesai: () => antre,
+    kosongkan: () => db ? tx(s => s.clear()) : antre
+  };
+})();
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
   let timer = null;
@@ -75,9 +114,9 @@ const SYNC = (function(){
     if (v && typeof v === 'object' && !Array.isArray(v)) return new Map(Object.entries(v));
     return new Map([['*', v]]);
   };
-  const catat = (k, v) => localStorage.setItem(APP_PREFIX + '__base_' + k, JSON.stringify(Object.fromEntries([...peta(k, v)].map(([i, x]) => [i, sidik(x)]))));
+  const catat = (k, v) => Store.setItem(APP_PREFIX + '__base_' + k, JSON.stringify(Object.fromEntries([...peta(k, v)].map(([i, x]) => [i, sidik(x)]))));
   function gabung(k, lokal, cloud){
-    const L = peta(k, lokal), C = peta(k, cloud), B = JSON.parse(localStorage.getItem(APP_PREFIX + '__base_' + k) || '{}');
+    const L = peta(k, lokal), C = peta(k, cloud), B = JSON.parse(Store.getItem(APP_PREFIX + '__base_' + k) || '{}');
     const hasil = new Map();
     new Set([...L.keys(), ...C.keys()]).forEach(i => {
       const l = sidik(L.get(i)), c = sidik(C.get(i)), b = B[i] || '';
@@ -89,17 +128,78 @@ const SYNC = (function(){
     return hasil.has('*') ? hasil.get('*') : Object.fromEntries(hasil);
   }
 
+  // Absensi dikirim/diunduh per bulan (baris cloud absensi@YYYY-MM) agar tetap ringan setahun penuh.
+  const baca_ = (k, d) => JSON.parse(Store.getItem(APP_PREFIX + k) || d);
+  const perBulan = list => list.reduce((m, x) => ((m[String(x.tgl || '').slice(0,7) || 'lain'] ||= []).push(x), m), {});
+  const cap = v => sidik([...v].sort((p, q) => String(p.id).localeCompare(String(q.id))));
+  const simpanBulan = (bulan, isi) => {
+    const semua = perBulan(baca_('absensi', '[]')); semua[bulan] = isi;
+    Store.setItem(APP_PREFIX + 'absensi', JSON.stringify(Object.values(semua).flat()));
+  };
+  async function kirimAbsensi(){
+    const lokal = perBulan(baca_('absensi', '[]')), tanda = baca_('__base_absensi_cap', '{}');
+    for (const b of new Set([...Object.keys(lokal), ...Object.keys(tanda)])) {
+      const isi = lokal[b] || [], k = 'absensi@' + b;
+      if (tanda[b] === cap(isi)) continue;
+      const { data, error } = await client.from('kv_store').select('key,value').in('key', [APP_PREFIX + k]);
+      if (error) throw error;
+      const gab = data.length ? gabung(k, isi, data[0].value) : isi;
+      const { error: e2 } = await client.from('kv_store').upsert([{ key: APP_PREFIX + k, value: gab, updated_at: new Date().toISOString() }], { onConflict: 'key' });
+      if (e2) throw e2;
+      const kini = perBulan(baca_('absensi', '[]'))[b] || [];
+      const berubah = cap(kini) !== cap(isi);
+      if (berubah) catat(k, isi);
+      simpanBulan(b, berubah ? gabung(k, kini, gab) : gab);
+      catat(k, gab);
+      tanda[b] = cap(gab); Store.setItem(APP_PREFIX + '__base_absensi_cap', JSON.stringify(tanda));
+    }
+  }
+  async function tarikAbsensi(){
+    const { data, error } = await client.from('kv_store').select('key,updated_at').like('key', APP_PREFIX + 'absensi@%');
+    if (error) throw error;
+    if (!data.length) {   // pertama kali: ambil data format lama (tetap dibiarkan sebagai cadangan)
+      const { data: lama, error: e2 } = await client.from('kv_store').select('key,value').in('key', [APP_PREFIX + 'absensi']);
+      if (e2) throw e2;
+      if (lama.length && Array.isArray(lama[0].value)) {
+        const m = new Map([...baca_('absensi', '[]'), ...lama[0].value].map(x => [String(x.id), x]));
+        Store.setItem(APP_PREFIX + 'absensi', JSON.stringify([...m.values()]));
+      }
+      const a = antrean(); if (!a.includes('absensi') && baca_('absensi', '[]').length) { a.push('absensi'); simpanAntrean(a); }
+      return;
+    }
+    const waktu = baca_('__base_absensi_waktu', '{}'), tanda = baca_('__base_absensi_cap', '{}');
+    for (const r of data) {
+      if (waktu[r.key] === r.updated_at) continue;
+      const k = r.key.slice(APP_PREFIX.length), b = k.split('@')[1];
+      const { data: d, error: e3 } = await client.from('kv_store').select('key,value').in('key', [r.key]);
+      if (e3) throw e3;
+      if (!d.length) continue;
+      simpanBulan(b, gabung(k, perBulan(baca_('absensi', '[]'))[b] || [], d[0].value));
+      catat(k, d[0].value); tanda[b] = cap(d[0].value); waktu[r.key] = r.updated_at;
+    }
+    Store.setItem(APP_PREFIX + '__base_absensi_cap', JSON.stringify(tanda));
+    Store.setItem(APP_PREFIX + '__base_absensi_waktu', JSON.stringify(waktu));
+  }
+
   async function flush(){
+    await Store.siap;
     if (!client || !cloudSiap || sibuk || !bolehCoba()) return;   // jangan upload sebelum data cloud terbaca
     const keys = antrean();
     if (!keys.length) { state = 'ok'; msg = 'Semua data tersinkron'; paint(); return; }
     sibuk = true;
     try {
       const kirim = {};
-      keys.forEach(k => kirim[k] = localStorage.getItem(APP_PREFIX + k));
-      const { data: awan, error: e1 } = await client.from('kv_store').select('key,value').in('key', keys.map(k => APP_PREFIX + k));
+      let absenSisa = false;
+      if (keys.includes('absensi')) {
+        const awalAbsen = Store.getItem(APP_PREFIX + 'absensi');
+        await kirimAbsensi();
+        const akhir = perBulan(baca_('absensi', '[]')), tanda = baca_('__base_absensi_cap', '{}');
+        absenSisa = Object.keys(akhir).some(b => tanda[b] !== cap(akhir[b]));
+      }
+      keys.filter(k => k !== 'absensi').forEach(k => kirim[k] = Store.getItem(APP_PREFIX + k));
+      const { data: awan, error: e1 } = await client.from('kv_store').select('key,value').in('key', Object.keys(kirim).map(k => APP_PREFIX + k));
       if (e1) throw e1;
-      const rows = keys.filter(k => kirim[k] !== null).map(k => {
+      const rows = keys.filter(k => kirim[k] != null).map(k => {
         const c = awan.find(r => r.key === APP_PREFIX + k);
         let v = JSON.parse(kirim[k]);
         if (c && c.value !== null) v = gabung(k, v, c.value);
@@ -107,13 +207,13 @@ const SYNC = (function(){
       });
       const { error } = await client.from('kv_store').upsert(rows, { onConflict: 'key' });
       if (error) throw error;
-      const berubah = k => localStorage.getItem(APP_PREFIX + k) !== kirim[k];
-      const sisa = keys.filter(berubah);
+      const berubah = k => Store.getItem(APP_PREFIX + k) !== kirim[k];
+      const sisa = keys.filter(k => k === 'absensi' ? absenSisa : berubah(k));
       rows.forEach(r => {
         const k = r.key.slice(APP_PREFIX.length);
         let v = r.value;
-        if (sisa.includes(k)) { catat(k, JSON.parse(kirim[k])); v = gabung(k, JSON.parse(localStorage.getItem(r.key)), r.value); }
-        localStorage.setItem(r.key, JSON.stringify(v)); catat(k, r.value);
+        if (sisa.includes(k)) { catat(k, JSON.parse(kirim[k])); v = gabung(k, JSON.parse(Store.getItem(r.key)), r.value); }
+        Store.setItem(r.key, JSON.stringify(v)); catat(k, r.value);
       });
       tulis++; sukses();
       simpanAntrean(antrean().filter(k => !keys.includes(k) || sisa.includes(k)));
@@ -141,8 +241,9 @@ const SYNC = (function(){
   }
   async function baca(){
     try {
+      await Store.siap;
       const awal = tulis;
-      const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%');
+      const { data, error } = await client.from('kv_store').select('key,value').like('key', APP_PREFIX + '%').not('key', 'like', APP_PREFIX + 'absensi%');
       if (error) throw error;
       if (awal !== tulis) return;   // ada upload selesai di tengah jalan: hasil baca sudah usang
       const tertunda = antrean();
@@ -151,13 +252,14 @@ const SYNC = (function(){
         if (tertunda.includes(k)) return;
         const baru = JSON.stringify(r.value);
         // data yang tidak berubah dilewati agar layar tidak tersendat
-        if (localStorage.getItem(r.key) === baru && localStorage.getItem(APP_PREFIX + '__base_' + k)) return;
-        localStorage.setItem(r.key, baru); catat(k, r.value);
+        if (Store.getItem(r.key) === baru && Store.getItem(APP_PREFIX + '__base_' + k)) return;
+        Store.setItem(r.key, baru); catat(k, r.value);
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
         simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','kes_surat','kes_cek','kes_pesan','logs','uiVer']
-          .filter(k => localStorage.getItem(APP_PREFIX + k) !== null));
+          .filter(k => Store.getItem(APP_PREFIX + k) !== null));
       }
+      await tarikAbsensi();
       cloudSiap = true; localStorage.setItem(PERNAH, '1'); sukses();
       state = 'ok'; msg = 'Data cloud dimuat'; paint();
       try { window.segarkanAkses && window.segarkanAkses(); } catch(_) {}
@@ -2307,13 +2409,13 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 const DB = {
   get(k, def){
     try {
-      const raw = localStorage.getItem(APP_PREFIX + k);
+      const raw = Store.getItem(APP_PREFIX + k);
       if (raw === null || raw === undefined) return def;
       const parsed = JSON.parse(raw);
       return parsed === null ? def : parsed;
     } catch(e){ return def; }
   },
-  set(k, v){ localStorage.setItem(APP_PREFIX + k, JSON.stringify(v)); SYNC.push(k, v); }
+  set(k, v){ Store.setItem(APP_PREFIX + k, JSON.stringify(v)); SYNC.push(k, v); }
 };
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now() + Math.floor(Math.random() * 10000);
@@ -6206,7 +6308,7 @@ function restoreJSON(e){
     try {
       const data = JSON.parse(ev.target.result);
       Object.entries(data).forEach(([k, v]) => { if (v !== null) DB.set(k, v); });
-      alert('Restore database berhasil! Halaman akan dimuat ulang.'); location.reload();
+      Store.selesai().then(() => { alert('Restore database berhasil! Halaman akan dimuat ulang.'); location.reload(); });
     } catch(err){ alert('File backup JSON tidak valid.'); }
   };
   r.readAsText(f);
@@ -6215,7 +6317,7 @@ function resetSemuaData(){
   if (!confirm('PERINGATAN: Hapus seluruh data karyawan, absensi, cuti, dan kembali ke pengaturan awal?')) return;
   Object.keys(localStorage).filter(k => k.startsWith(APP_PREFIX)).forEach(k => localStorage.removeItem(k));
   sessionStorage.removeItem(APP_PREFIX + 'session');
-  location.reload();
+  Store.kosongkan().then(() => location.reload());
 }
 
 // ==================== TEMA WARNA ====================
@@ -7646,6 +7748,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
 // ==================== INIT ====================
 (async function init(){
+  await Store.siap;
   seedDatabase();
   const t = temaAktif();
   applyTema(t.p, t.a, t.b);
