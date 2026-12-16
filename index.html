@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.22.0';
+const APP_VER = '2.23.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -855,7 +855,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             </div>
             <div class="panel-body">
               <div class="alert alert-info py-2 small mb-3" id="infoAlurCutiSaya">
-                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan Anda akan diteruskan otomatis ke <b>Kepala Seksi Bagian</b> Anda, kemudian ke <b>Kepala Bagian</b> Anda, dan langsung tercatat di <b>Data Cutian Admin HRD</b>.
+                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan diteruskan berurutan: <b>Kepala Regu</b> → <b>Kepala Seksi</b> → <b>Kepala Bagian</b> (tahap tanpa pejabat dilewati). Cuti <b>Kepala Bagian</b> langsung ke <b>Management</b>.
               </div>
               <div class="table-responsive">
                 <table class="table">
@@ -2563,7 +2563,7 @@ function getApprovalProfile(user){
   const jab = ((kar && kar.jabatan) ? kar.jabatan : '').toLowerCase();
   const roleLow = (user.role || '').toLowerCase();
   const isKaru = roleLow.includes('kepala regu') || roleLow.includes('karu') || jab.includes('kepala regu') || jab.includes('karu');
-  const isKasi = roleLow.includes('kepala seksi') || roleLow.includes('kasi') || jab.includes('kepala seksi') || jab.includes('kasi') || jab.includes('supervisor');
+  const isKasi = roleLow.includes('kepala seksi') || /\bkasi\b/.test(roleLow) || jab.includes('kepala seksi') || /\bkasi\b/.test(jab) || jab.includes('supervisor');
   const isKabag = roleLow.includes('kepala bagian') || roleLow.includes('kabag') || jab.includes('kepala bagian') || jab.includes('kabag') || jab.includes('manager');
   const isManagement = roleLow.includes('manajemen') || roleLow.includes('management') || roleLow.includes('direktur') || roleLow.includes('general manager') || roleLow.includes('plant manager') || jab.includes('direktur') || jab.includes('management') || jab.includes('manajemen') || jab.includes('general manager');
   return { isKaru, isKasi, isKabag, isManagement, isAdmin, dept, bagian, kar };
@@ -2575,18 +2575,23 @@ function susunTahapApprovalCuti(pemohon){
   const all = DB.get('karyawan', []).filter(x => x.status === 'aktif' && String(x.id) !== String(pemohon.id));
   const sameDept = x => normTeks(x.dept) === normTeks(pemohon.dept);
   const sameBagian = x => !pemohon.bagian || normTeks(x.bagian) === normTeks(pemohon.bagian);
-  const has = (x, words) => words.some(w => String(x.jabatan||'').toLowerCase().includes(w));
+  const lv = levelJabatan(pemohon.jabatan);
+  const ada = (level, pred) => all.some(x => sameDept(x) && pred(x) && levelJabatan(x.jabatan) === level);
   const stages = [];
-  const pemohonJab = String(pemohon.jabatan||'').toLowerCase();
-  const isKabagPemohon = pemohonJab.includes('kepala bagian') || pemohonJab.includes('kabag') || pemohonJab.includes('manager');
-  const exists = (pred) => all.some(x => sameDept(x) && pred(x));
-  if (!isKabagPemohon){
-    if (exists(x => sameBagian(x) && has(x,['kepala regu','karu']))) stages.push({key:'karu',label:'Kepala Regu'});
-    if (exists(x => sameBagian(x) && has(x,['kepala seksi','kasi','supervisor']))) stages.push({key:'kasi',label:'Kepala Seksi'});
-    if (exists(x => has(x,['kepala bagian','kabag','manager']))) stages.push({key:'kabag',label:'Kepala Bagian'});
-  }
-  stages.push({key:'management',label:'Management'});
+  // hanya atasan di atas level pemohon; tahap tanpa pejabat dilewati
+  if (lv < 1 && ada(1, sameBagian)) stages.push({key:'karu',label:'Kepala Regu'});
+  if (lv < 2 && ada(2, sameBagian)) stages.push({key:'kasi',label:'Kepala Seksi'});
+  if (lv < 3 && ada(3, () => true)) stages.push({key:'kabag',label:'Kepala Bagian'});
+  // Management: untuk cuti Kepala Bagian, atau bila tidak ada atasan sama sekali
+  if (!stages.length) stages.push({key:'management',label:'Management'});
   return stages;
+}
+function levelJabatan(j){
+  const t = String(j||'').toLowerCase();
+  if (/kepala bagian|\bkabag\b|manager/.test(t)) return 3;
+  if (/kepala seksi|\bkasi\b|supervisor/.test(t)) return 2;
+  if (/kepala regu|\bkaru\b/.test(t)) return 1;
+  return 0;
 }
 function tahapApprovalAktif(c){
   const flow = Array.isArray(c.approvalFlow) ? c.approvalFlow : [];
@@ -2604,7 +2609,7 @@ function getPendingApprovalsForUser(user){
   return allCuti.filter(c => {
     if (String(c.karId) === String(user.karyawanId)) return false;
     const pemohon = DB.get('karyawan', []).find(x => String(x.id) === String(c.karId)) || {};
-    if (prof.dept && normTeks(c.dept || pemohon.dept) !== normTeks(prof.dept)) return false;
+    if (prof.dept && !(prof.isManagement && tahapApprovalAktif(c)?.key === 'management') && normTeks(c.dept || pemohon.dept) !== normTeks(prof.dept)) return false;
     const active = tahapApprovalAktif(c);
     if (active) {
       if (!pejabatCocokDenganTahap(prof, active.key)) return false;
@@ -3203,7 +3208,7 @@ function renderApprovalBagian(){
     const pemohon = kars.find(x => String(x.id) === String(c.karId)) || {};
     const cDept = c.dept || pemohon.dept || '';
     const cBagian = c.bagian || pemohon.bagian || '';
-    if (prof.dept && cDept !== prof.dept) return false;
+    if (prof.dept && !prof.isManagement && cDept !== prof.dept) return false;
     const activeStage = tahapApprovalAktif(c);
     if (activeStage && ['karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
     if (!activeStage && (prof.isKaru || prof.isKasi) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
@@ -7827,6 +7832,7 @@ window.printSlipGaji = function(){
     terakhir = Date.now();
     await SYNC.flush(); await SYNC.hydrate();
     const id = document.querySelector('.section.active')?.id;
+    if (id === 'sec-profilsaya') renderProfilSaya();
     if (id === 'sec-slipsaya') renderSlipSaya();
     if (id === 'sec-kesehatan') kesRefresh();
     if (id === 'sec-kesehatansaya') renderKesSaya();
@@ -7836,6 +7842,8 @@ window.printSlipGaji = function(){
     if (id === 'sec-pengumuman') { try { renderPengumuman(); } catch(e){} }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) segarkan(); });
+  // halaman Profil Saya dicek berkala agar izin edit dari Admin langsung aktif
+  setInterval(() => { if (!document.hidden && document.querySelector('.section.active')?.id === 'sec-profilsaya') segarkan(); }, 20000);
   document.addEventListener('click', e => { if (e.target.closest('.nav-link-c')) setTimeout(segarkan, 100); });
 })();
 </script>
