@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.18.0';
+const APP_VER = '2.19.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -2617,12 +2617,17 @@ let currentUser = null;
 let activePage = 'dashboard';
 
 function getRolePerms(roleName){
+  // Super Admin selalu memperoleh seluruh hak akses (lihat, tambah, edit, hapus),
+  // terlepas dari matriks otoritas lama yang tersimpan di browser atau Supabase.
+  if (roleName === 'Super Admin') return Object.fromEntries(MENU_CATALOG.map(m => [m.id, {v:1,c:1,e:1,d:1}]));
   const roles = DB.get('roles', DEFAULT_ROLES);
   return roles[roleName] || DEFAULT_ROLES['Karyawan'];
 }
 function canAccess(menuId, action = 'v'){
   if (!currentUser) return false;
-  if (currentUser.role === 'Super Admin') return !['profilsaya','slipsaya','cutisaya','kesehatansaya','kesehatantim'].includes(menuId);
+  if (currentUser.role === 'Super Admin') return ['v','c','e','d'].includes(action);
+  // Unit Klinik tidak mempunyai profil kepegawaian/ESS; sembunyikan seluruh menu Layanan Saya.
+  if (currentUser.role === 'Klinik' && ['profilsaya','slipsaya','cutisaya','kesehatansaya','kesehatantim'].includes(menuId)) return false;
   // Role Klinik wajib selalu dapat membuka Administrasi Kesehatan dan memverifikasi data,
   // termasuk bila matriks otoritas lama di browser/cloud belum memiliki permission terbaru.
   if (currentUser.role === 'Klinik' && menuId === 'kesehatan') return ['v','c','e','d'].includes(action);
@@ -4143,7 +4148,7 @@ function simpanSettingShift(){
 // Data: kes_surat (SDL/SDP + keterangan sakit) dan kes_cek (cek berkala triwulan), relasi memakai karId/NIK.
 // Isi keterangan sakit (jenis sakit, obat) dan hasil cek HANYA ditampilkan untuk role Klinik dan karyawan yang bersangkutan.
 // Kepala Seksi/Bagian hanya melihat total SDL/SDP. HRD melihat rekap tanpa isi diagnosa.
-const kesKlinik = () => !!currentUser && currentUser.role === 'Klinik';
+const kesKlinik = () => !!currentUser && ['Klinik','Super Admin'].includes(currentUser.role);
 const kesBolehEdit = a => kesKlinik() && canAccess('kesehatan', a);
 // Akses baca tab verifikasi: tenaga kesehatan dan administrator HRIS. Tindakan verifikasi tetap khusus Klinik.
 const kesBolehLihatVerifikasi = () => !!currentUser && (currentUser.role === 'Super Admin' || currentUser.role === 'Admin HRD' || (currentUser.role === 'Klinik' && canAccess('kesehatan','v')));
