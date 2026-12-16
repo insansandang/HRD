@@ -866,8 +866,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                       <th>Tanggal Cuti</th>
                       <th class="text-center">Durasi</th>
                       <th>Alasan / Keperluan</th>
-                      <th>Persetujuan Kepala Seksi</th>
-                      <th>Persetujuan Kepala Bagian</th>
+                      <th>Persetujuan Atasan (Regu / Seksi)</th>
+                      <th>Persetujuan Lanjutan (Bagian / Management)</th>
                       <th>Status Akhir</th>
                       <th class="text-end">Aksi</th>
                     </tr>
@@ -900,8 +900,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                       <th>Jenis &amp; Tanggal Cuti</th>
                       <th class="text-center">Hari</th>
                       <th>Alasan</th>
-                      <th>Tahap 1: Kepala Seksi</th>
-                      <th>Tahap 2: Kepala Bagian</th>
+                      <th>Tahap Persetujuan Atasan (Regu / Seksi)</th>
+                      <th>Tahap Lanjutan (Bagian / Management)</th>
                       <th>Status</th>
                       <th class="text-end">Keputusan</th>
                     </tr>
@@ -1267,7 +1267,9 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                 <div class="col-6 col-md-3"><select class="form-select" id="adminCutiFilterStatus" onchange="renderDaftarCuti()">
                   <option value="">Semua Status (Disetujui &amp; Belum)</option>
                   <option value="BELUM">Belum Disetujui (Proses Approval)</option>
+                  <option value="Menunggu Kepala Regu">Menunggu Kepala Regu</option>
                   <option value="Menunggu Kepala Seksi">Menunggu Kepala Seksi</option>
+                  <option value="Menunggu Management">Menunggu Management</option>
                   <option value="Menunggu Kepala Bagian">Menunggu Kepala Bagian</option>
                   <option value="Disetujui">Sudah Disetujui</option>
                   <option value="Ditolak">Ditolak</option>
@@ -1283,8 +1285,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                       <th>Jenis &amp; Tanggal Cuti</th>
                       <th class="text-center">Hari</th>
                       <th>Alasan</th>
-                      <th>Persetujuan Kepala Seksi</th>
-                      <th>Persetujuan Kepala Bagian</th>
+                      <th>Persetujuan Atasan (Regu / Seksi)</th>
+                      <th>Persetujuan Lanjutan (Bagian / Management)</th>
                       <th>Status Akhir</th>
                       <th class="text-end">Aksi</th>
                     </tr>
@@ -1986,7 +1988,9 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <option>Cuti Bersama</option>
           </select></div>
           <div class="col-6"><label class="form-label">Status Persetujuan</label><select class="form-select" id="ctStatus">
-            <option value="Menunggu Kepala Seksi">Menunggu Kepala Seksi</option>
+            <option value="Menunggu Kepala Regu">Menunggu Kepala Regu</option>
+                  <option value="Menunggu Kepala Seksi">Menunggu Kepala Seksi</option>
+                  <option value="Menunggu Management">Menunggu Management</option>
             <option value="Menunggu Kepala Bagian">Menunggu Kepala Bagian</option>
             <option value="Disetujui">Disetujui Langsung (Admin)</option>
             <option value="Ditolak">Ditolak</option>
@@ -2416,7 +2420,7 @@ const DEFAULT_ROLES = {
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   },
   'Viewer / Manajemen': {
-    dashboard:{v:1,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:0,c:0,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
+    dashboard:{v:1,c:0,e:0,d:0}, profilsaya:{v:0,c:0,e:0,d:0}, slipsaya:{v:0,c:0,e:0,d:0}, cutisaya:{v:1,c:0,e:0,d:0}, kinerja:{v:1,c:0,e:0,d:0},
     karyawan:{v:1,c:0,e:0,d:0}, absensi:{v:1,c:0,e:0,d:0}, cuti:{v:1,c:0,e:0,d:0},
     karir:{v:1,c:0,e:0,d:0}, payroll_jabatan:{v:1,c:0,e:0,d:0}, payroll_operator:{v:1,c:0,e:0,d:0}, master:{v:0,c:0,e:0,d:0},
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
@@ -2460,6 +2464,7 @@ function lengkapiRoles(){
   });
   Object.keys(roles).forEach(n => {
     const r = roles[n] || (roles[n] = {});
+    if (n === 'Viewer / Manajemen' && (!r.cutisaya || !r.cutisaya.v)) { r.cutisaya = {v:1,c:0,e:0,d:0}; changed = true; }
     const sa = n === 'Super Admin', adm = sa || n === 'Admin HRD', ess = ESS.includes(n), view = n === 'Viewer / Manajemen';
     const Z = () => ({v:0,c:0,e:0,d:0});
     // utamakan nilai bawaan role sistem (mis. role "Payroll Jabatan" punya akses penuh ke menunya), baru fallback ke aturan umum
@@ -2549,57 +2554,65 @@ function seedDatabase(){
 
 // ==================== DETEKSI WEWENANG APPROVAL CUTI PER BAGIAN ====================
 function getApprovalProfile(user){
-  if (!user) return { isKasi:false, isKabag:false, isAdmin:false, dept:'', bagian:'' };
+  if (!user) return { isKaru:false, isKasi:false, isKabag:false, isManagement:false, isAdmin:false, dept:'', bagian:'' };
   const isAdmin = ['Super Admin','Admin HRD'].includes(user.role);
   const kars = DB.get('karyawan', []);
-  const kar = user.karyawanId ? kars.find(x => String(x.id) === String(user.karyawanId)) : null;
-
+  const kar = (user.karyawanId != null ? kars.find(x => String(x.id) === String(user.karyawanId)) : null) || karyawanSaya();
   const dept = (kar && kar.dept) ? kar.dept : (user.dept || '');
   const bagian = (kar && kar.bagian) ? kar.bagian : (user.bagian || '');
   const jab = ((kar && kar.jabatan) ? kar.jabatan : '').toLowerCase();
   const roleLow = (user.role || '').toLowerCase();
+  const isKaru = roleLow.includes('kepala regu') || roleLow.includes('karu') || jab.includes('kepala regu') || jab.includes('karu');
+  const isKasi = roleLow.includes('kepala seksi') || roleLow.includes('kasi') || jab.includes('kepala seksi') || jab.includes('kasi') || jab.includes('supervisor');
+  const isKabag = roleLow.includes('kepala bagian') || roleLow.includes('kabag') || jab.includes('kepala bagian') || jab.includes('kabag') || jab.includes('manager');
+  const isManagement = roleLow.includes('manajemen') || roleLow.includes('management') || roleLow.includes('direktur') || roleLow.includes('general manager') || roleLow.includes('plant manager') || jab.includes('direktur') || jab.includes('management') || jab.includes('manajemen') || jab.includes('general manager');
+  return { isKaru, isKasi, isKabag, isManagement, isAdmin, dept, bagian, kar };
+}
 
-  const isKasi = roleLow.includes('kepala seksi') || roleLow.includes('kasi') ||
-                 jab.includes('kepala seksi') || jab.includes('kasi') || jab.includes('supervisor');
-  const isKabag = roleLow.includes('kepala bagian') || roleLow.includes('kabag') ||
-                  jab.includes('kepala bagian') || jab.includes('kabag') || jab.includes('manager');
-
-  return { isKasi, isKabag, isAdmin, dept, bagian, kar };
+// Susunan approval otomatis mengikuti jabatan aktif yang tersedia di departemen/bagian pemohon.
+// Tahap yang tidak memiliki pejabat dilewati; pengajuan Kepala Bagian langsung ke Management.
+function susunTahapApprovalCuti(pemohon){
+  const all = DB.get('karyawan', []).filter(x => x.status === 'aktif' && String(x.id) !== String(pemohon.id));
+  const sameDept = x => normTeks(x.dept) === normTeks(pemohon.dept);
+  const sameBagian = x => !pemohon.bagian || normTeks(x.bagian) === normTeks(pemohon.bagian);
+  const has = (x, words) => words.some(w => String(x.jabatan||'').toLowerCase().includes(w));
+  const stages = [];
+  const pemohonJab = String(pemohon.jabatan||'').toLowerCase();
+  const isKabagPemohon = pemohonJab.includes('kepala bagian') || pemohonJab.includes('kabag') || pemohonJab.includes('manager');
+  const exists = (pred) => all.some(x => sameDept(x) && pred(x));
+  if (!isKabagPemohon){
+    if (exists(x => sameBagian(x) && has(x,['kepala regu','karu']))) stages.push({key:'karu',label:'Kepala Regu'});
+    if (exists(x => sameBagian(x) && has(x,['kepala seksi','kasi','supervisor']))) stages.push({key:'kasi',label:'Kepala Seksi'});
+    if (exists(x => has(x,['kepala bagian','kabag','manager']))) stages.push({key:'kabag',label:'Kepala Bagian'});
+  }
+  stages.push({key:'management',label:'Management'});
+  return stages;
+}
+function tahapApprovalAktif(c){
+  const flow = Array.isArray(c.approvalFlow) ? c.approvalFlow : [];
+  return flow.find(st => st.status === 'Menunggu') || null;
+}
+function pejabatCocokDenganTahap(prof, tahap){
+  return tahap === 'karu' ? prof.isKaru : tahap === 'kasi' ? prof.isKasi : tahap === 'kabag' ? prof.isKabag : tahap === 'management' ? prof.isManagement : false;
 }
 
 function getPendingApprovalsForUser(user){
   const prof = getApprovalProfile(user);
   const allCuti = DB.get('cuti', []);
-  const kars = DB.get('karyawan', []);
-
-  if (prof.isAdmin){
-    return allCuti.filter(c => c.status !== 'Disetujui' && c.status !== 'Ditolak');
-  }
-  if (!prof.isKasi && !prof.isKabag) return [];
-
+  if (prof.isAdmin) return allCuti.filter(c => !['Disetujui','Ditolak'].includes(c.status));
+  if (!prof.isKaru && !prof.isKasi && !prof.isKabag && !prof.isManagement) return [];
   return allCuti.filter(c => {
-    if (String(c.karId) === String(user.karyawanId)) return false; // tidak approve pengajuan diri sendiri
-    const pemohon = kars.find(x => String(x.id) === String(c.karId)) || {};
-    const cDept = c.dept || pemohon.dept || '';
-    const cBagian = c.bagian || pemohon.bagian || '';
-
-    if (prof.dept && cDept !== prof.dept) return false;
-
-    const appKasi = c.appKasi || 'Menunggu';
-    const appKabag = c.appKabag || 'Menunggu';
-
-    // Tahap 1: Kepala Seksi bagian masing-masing
-    if (prof.isKasi && appKasi === 'Menunggu' && c.status !== 'Ditolak' && c.status !== 'Disetujui'){
-      if (prof.bagian && cBagian && prof.bagian !== cBagian) return false;
+    if (String(c.karId) === String(user.karyawanId)) return false;
+    const pemohon = DB.get('karyawan', []).find(x => String(x.id) === String(c.karId)) || {};
+    if (prof.dept && normTeks(c.dept || pemohon.dept) !== normTeks(prof.dept)) return false;
+    const active = tahapApprovalAktif(c);
+    if (active) {
+      if (!pejabatCocokDenganTahap(prof, active.key)) return false;
+      if (['karu','kasi'].includes(active.key) && prof.bagian && normTeks(c.bagian || pemohon.bagian) !== normTeks(prof.bagian)) return false;
       return true;
     }
-
-    // Tahap 2: Kepala Bagian masing-masing (setelah disetujui Kepala Seksi)
-    if (prof.isKabag && appKasi === 'Disetujui' && appKabag === 'Menunggu' && c.status !== 'Ditolak' && c.status !== 'Disetujui'){
-      if (prof.bagian && cBagian && prof.bagian !== cBagian) return false;
-      return true;
-    }
-    return false;
+    // Kompatibilitas pengajuan lama (sebelum alur bertingkat)
+    return prof.isKasi && (c.appKasi || 'Menunggu') === 'Menunggu' || prof.isKabag && c.appKasi === 'Disetujui' && (c.appKabag || 'Menunggu') === 'Menunggu';
   });
 }
 
@@ -3082,6 +3095,13 @@ function switchToTabApprovalCuti(){
 }
 
 function renderApprovalBadgesCell(c){
+  if (Array.isArray(c.approvalFlow) && c.approvalFlow.length){
+    const flow = c.approvalFlow;
+    const fmt = st => `<div class="mb-1"><b>${esc(st.label)}</b>: <span class="step-pill ${st.status==='Disetujui'?'done':st.status==='Ditolak'?'rej':'wait'}">${esc(st.status)}</span>${st.by?`<div class="small text-muted">${esc(st.by)} (${tglID(st.at)})</div>`:''}</div>`;
+    const first = flow.filter(st=>['karu','kasi'].includes(st.key));
+    const last = flow.filter(st=>['kabag','management'].includes(st.key));
+    return {pill1:first.length?first.map(fmt).join(''):'<span class="text-muted small">Tidak diperlukan</span>',pill2:last.map(fmt).join('')};
+  }
   const k1 = c.appKasi || 'Menunggu';
   const k2 = c.appKabag || 'Menunggu';
 
@@ -3123,9 +3143,10 @@ function renderCutiSayaPage(){
   const banner = document.getElementById('bannerApprovalAtasan');
   const tabBadge = document.getElementById('tabApprovalBadge');
 
-  if (prof.isKasi || prof.isKabag){
+  if (prof.isKaru || prof.isKasi || prof.isKabag || prof.isManagement){
     navApp.style.display = '';
-    const scopeTxt = `${prof.isKasi ? 'Kepala Seksi' : ''}${prof.isKasi && prof.isKabag ? ' & ' : ''}${prof.isKabag ? 'Kepala Bagian' : ''} • ${prof.dept || 'Semua Dept'}${prof.bagian ? ' / ' + prof.bagian : ''}`;
+    const levelTxt = [prof.isKaru?'Kepala Regu':'',prof.isKasi?'Kepala Seksi':'',prof.isKabag?'Kepala Bagian':'',prof.isManagement?'Management':''].filter(Boolean).join(' & ');
+    const scopeTxt = `${levelTxt || 'Approval Cuti'} • ${prof.dept || 'Semua Dept'}${prof.bagian && !prof.isKabag && !prof.isManagement ? ' / ' + prof.bagian : ''}`;
     document.getElementById('lblScopeApproval').textContent = scopeTxt;
 
     if (pendingApprovals.length > 0){
@@ -3151,7 +3172,8 @@ function renderCutiSayaPage(){
   document.getElementById('tblCutiSaya').innerHTML = myCuti.length ? myCuti.map(c => {
     const { pill1, pill2 } = renderApprovalBadgesCell(c);
     const stCls = c.status === 'Disetujui' ? 'active' : (c.status === 'Ditolak' ? 'inactive' : 'pending');
-    const canCancel = c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
+    const firstStage = tahapApprovalAktif(c);
+    const canCancel = firstStage ? ['karu','kasi','kabag','management'].includes(firstStage.key) : c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
     return `<tr>
       <td>${tglID(c.tglAjuan)}</td>
       <td class="fw-semibold">${esc(c.jenis)}</td>
@@ -3170,7 +3192,7 @@ function renderCutiSayaPage(){
 
 function renderApprovalBagian(){
   const prof = getApprovalProfile(currentUser);
-  if (!prof.isKasi && !prof.isKabag) return;
+  if (!prof.isKaru && !prof.isKasi && !prof.isKabag && !prof.isManagement) return;
 
   const mode = document.getElementById('filterApprovalStatus')?.value || 'pending';
   const kars = DB.get('karyawan', []);
@@ -3182,7 +3204,9 @@ function renderApprovalBagian(){
     const cDept = c.dept || pemohon.dept || '';
     const cBagian = c.bagian || pemohon.bagian || '';
     if (prof.dept && cDept !== prof.dept) return false;
-    if (prof.bagian && cBagian && prof.bagian !== cBagian) return false;
+    const activeStage = tahapApprovalAktif(c);
+    if (activeStage && ['karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
+    if (!activeStage && (prof.isKaru || prof.isKasi) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
     if (mode === 'pending') return pendingIds.has(String(c.id));
     return true;
   });
@@ -3197,7 +3221,8 @@ function renderApprovalBagian(){
 
     let tahapLabel = '';
     if (isActionable){
-      tahapLabel = ((c.appKasi || 'Menunggu') === 'Menunggu' && prof.isKasi) ? 'kasi' : 'kabag';
+      const activeStage = tahapApprovalAktif(c);
+      tahapLabel = activeStage ? activeStage.key : (((c.appKasi || 'Menunggu') === 'Menunggu' && prof.isKasi) ? 'kasi' : 'kabag');
     }
 
     return `<tr>
@@ -3272,15 +3297,9 @@ function simpanCutiSaya(){
     if (hari > h.sisa){ alert(`Durasi cuti (${hari} hari) melebihi sisa saldo cuti tahunan Anda (${h.sisa} hari).`); return; }
   }
 
-  // Jika pemohon sendiri adalah Kepala Seksi, tahap 1 otomatis disetujui dan langsung ke Kepala Bagian
-  let appKasi = 'Menunggu', appKasiBy = '', appKasiAt = '', statusAwal = 'Menunggu Kepala Seksi';
-  if (prof.isKasi && !prof.isKabag){
-    appKasi = 'Disetujui';
-    appKasiBy = `${a.nama} (Kepala Seksi)`;
-    appKasiAt = todayStr();
-    statusAwal = 'Menunggu Kepala Bagian';
-  }
-
+  const approvalFlow = susunTahapApprovalCuti(a).map(st => ({...st, status:'Menunggu', by:'', at:''}));
+  const tahapPertama = approvalFlow[0];
+  const statusAwal = tahapPertama ? `Menunggu ${tahapPertama.label}` : 'Menunggu Management';
   const list = DB.get('cuti', []);
   list.unshift({
     id: uid(),
@@ -3295,12 +3314,13 @@ function simpanCutiSaya(){
     selesai,
     hari,
     alasan,
-    appKasi,
-    appKasiBy,
-    appKasiAt,
+    appKasi: 'Menunggu',
+    appKasiBy: '',
+    appKasiAt: '',
     appKabag: 'Menunggu',
     appKabagBy: '',
     appKabagAt: '',
+    approvalFlow,
     status: statusAwal
   });
   DB.set('cuti', list);
@@ -3326,35 +3346,32 @@ function batalkanCutiSaya(id){
 }
 
 function prosesApprovalCuti(id, tahap, keputusan){
-  const labelKeputusan = keputusan === 'Disetujui' ? 'MENYETUJUI' : 'MENOLAK';
-  const labelTahap = tahap === 'kasi' ? 'Kepala Seksi Bagian' : 'Kepala Bagian';
-  if (!confirm(`Konfirmasi ${labelKeputusan} pengajuan cuti ini sebagai ${labelTahap}?`)) return;
-
   const list = DB.get('cuti', []);
   const c = list.find(x => String(x.id) === String(id));
   if (!c) return;
-
-  if (tahap === 'kasi'){
-    c.appKasi = keputusan;
-    c.appKasiBy = currentUser.nama;
-    c.appKasiAt = todayStr();
-    if (keputusan === 'Disetujui'){
-      c.status = 'Menunggu Kepala Bagian';
-    } else {
-      c.status = 'Ditolak';
-    }
+  const prof = getApprovalProfile(currentUser);
+  const flow = Array.isArray(c.approvalFlow) ? c.approvalFlow : null;
+  const active = flow ? tahapApprovalAktif(c) : null;
+  const key = active ? active.key : tahap;
+  const labelTahap = active ? active.label : (key === 'kasi' ? 'Kepala Seksi' : key === 'karu' ? 'Kepala Regu' : key === 'management' ? 'Management' : 'Kepala Bagian');
+  if (!prof.isAdmin && (!active || !pejabatCocokDenganTahap(prof, key))) return toast('⛔ Anda tidak memiliki wewenang pada tahap persetujuan ini.');
+  if (!confirm(`Konfirmasi ${keputusan === 'Disetujui' ? 'MENYETUJUI' : 'MENOLAK'} pengajuan cuti ini sebagai ${labelTahap}?`)) return;
+  if (flow && active){
+    active.status = keputusan; active.by = currentUser.nama; active.at = todayStr();
+    if (key === 'karu') { c.appKaru = keputusan; c.appKaruBy = currentUser.nama; c.appKaruAt = todayStr(); }
+    if (key === 'kasi') { c.appKasi = keputusan; c.appKasiBy = currentUser.nama; c.appKasiAt = todayStr(); }
+    if (key === 'kabag') { c.appKabag = keputusan; c.appKabagBy = currentUser.nama; c.appKabagAt = todayStr(); }
+    if (key === 'management') { c.appManagement = keputusan; c.appManagementBy = currentUser.nama; c.appManagementAt = todayStr(); }
+    if (keputusan === 'Ditolak') c.status = 'Ditolak';
+    else { const next = tahapApprovalAktif(c); c.status = next ? `Menunggu ${next.label}` : 'Disetujui'; }
   } else {
-    c.appKabag = keputusan;
-    c.appKabagBy = currentUser.nama;
-    c.appKabagAt = todayStr();
-    c.status = keputusan === 'Disetujui' ? 'Disetujui' : 'Ditolak';
+    if (key === 'kasi') { c.appKasi = keputusan; c.appKasiBy = currentUser.nama; c.appKasiAt = todayStr(); c.status = keputusan === 'Disetujui' ? 'Menunggu Kepala Bagian' : 'Ditolak'; }
+    else { c.appKabag = keputusan; c.appKabagBy = currentUser.nama; c.appKabagAt = todayStr(); c.status = keputusan === 'Disetujui' ? 'Menunggu Management' : 'Ditolak'; }
   }
-
   DB.set('cuti', list);
   addLog(`Approval Cuti (${labelTahap})`, `${c.nama} -> ${keputusan} oleh ${currentUser.nama} (Status: ${c.status})`);
-  renderCutiSayaPage();
-  refreshNotifBadges();
-  toast(`✅ Keputusan tersimpan. Status cuti <b>${esc(c.nama)}</b>: <b>${c.status}</b>.`);
+  renderCutiSayaPage(); refreshNotifBadges();
+  toast(`Keputusan ${labelTahap} berhasil disimpan. Status: ${c.status}`);
 }
 
 // ==================== 2B. PROFIL KARYAWAN ====================
@@ -3626,7 +3643,8 @@ function editFromDetail(){
   setTimeout(() => openKaryawanModal(activeDetailId), 300);
 }
 function renderProfilSaya(){
-  const a = DB.get('karyawan', []).find(x => String(x.id) === String(currentUser.karyawanId));
+  const a = karyawanSaya();
+  if (a && String(currentUser.karyawanId) !== String(a.id)) currentUser.karyawanId = a.id;
   const btn = document.getElementById('btnEditProfilSaya');
   if (btn) btn.style.display = a && a.profilSelfEdit ? '' : 'none';
   document.getElementById('profilSayaBody').innerHTML = a ? (a.profilSelfEdit ? '<div class="alert alert-success py-2 m-3 small">Admin memberikan izin untuk memperbarui data pribadi dan kontak Anda. Data kepegawaian inti tetap dikelola HRD.</div>' : '<div class="alert alert-info py-2 m-3 small">Perubahan profil mandiri belum diizinkan. Hubungi Admin HRD jika ingin memperbarui data.</div>') + buildProfilHTML(a) : '<div class="p-4 text-center text-muted">Data profil karyawan tidak ditemukan. Hubungi HRD.</div>';
@@ -3657,14 +3675,15 @@ function profilOtorisasiMassal(aktif){
 }
 
 function profilFormEdit(){
-  const a=DB.get('karyawan',[]).find(x=>String(x.id)===String(currentUser?.karyawanId));
+  const a=karyawanSaya();
+  if (a && String(currentUser.karyawanId) !== String(a.id)) currentUser.karyawanId = a.id;
   if(!a || !a.profilSelfEdit) return toast('⛔ Admin belum memberikan izin edit profil.');
   const fields=[['hp','No. HP / WhatsApp','text'],['email','Email','email'],['alamat','Alamat KTP','textarea'],['domisili','Alamat Domisili','textarea'],['kodePos','Kode Pos','text'],['daruratNama','Nama Kontak Darurat','text'],['daruratHp','No. HP Kontak Darurat','text'],['pendidikan','Pendidikan Terakhir','text'],['statusNikah','Status Pernikahan','text'],['golDarah','Golongan Darah','text']];
   document.getElementById('modalEditProfilBody').innerHTML=fields.map(([k,l,t])=>`<div class="mb-2"><label class="form-label small fw-bold">${l}</label>${t==='textarea'?`<textarea class="form-control" id="pe_${k}" rows="2">${esc(a[k]||'')}</textarea>`:`<input class="form-control" type="${t}" id="pe_${k}" value="${esc(a[k]||'')}">`}</div>`).join('');
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditProfil')).show();
 }
 function profilSimpanEdit(){
-  const list=DB.get('karyawan',[]), a=list.find(x=>String(x.id)===String(currentUser?.karyawanId));
+  const list=DB.get('karyawan',[]), linked=karyawanSaya(), a=linked && list.find(x=>String(x.id)===String(linked.id));
   if(!a || !a.profilSelfEdit) return toast('⛔ Izin edit profil tidak aktif.');
   PROFIL_SELF_FIELDS.forEach(k=>{const el=document.getElementById('pe_'+k);if(el)a[k]=el.value.trim();});
   DB.set('karyawan',list); addLog('Edit Profil Mandiri',`${a.nama} (${a.nip})`);
