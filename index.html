@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.27.0';
+const APP_VER = '2.28.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -430,6 +430,7 @@ body{background:linear-gradient(160deg,var(--t-bg1) 0%,var(--t-bg2) 55%,var(--t-
 .notif-btn{position:relative;border-radius:12px;width:36px;height:36px;display:flex;align-items:center;justify-content:center}
 .notif-dot{position:absolute;top:-4px;right:-4px;background:#ef4444;color:#fff;font-size:10px;font-weight:800;min-width:18px;height:18px;border-radius:999px;display:flex;align-items:center;justify-content:center;padding:0 4px;border:2px solid #fff}
 .notif-dropdown{width:360px;max-width:92vw;border-radius:18px;border:0;box-shadow:0 18px 42px rgba(24,42,60,.35);padding:0;overflow:hidden}
+@media (max-width:576px){.notif-dropdown{position:fixed!important;top:calc(78px + env(safe-area-inset-top,0px))!important;left:12px!important;right:12px!important;width:auto;max-width:none;transform:none!important}}
 .notif-item{padding:11px 14px;border-bottom:1px solid #eef2f6;cursor:pointer;transition:.15s}
 .notif-item:hover{background:#f0f9ff}
 
@@ -2246,16 +2247,6 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 <style>
 #modalBestKaryawan .modal-dialog{max-width:520px;width:calc(100% - 32px)}
 #modalBestKaryawan .bp-stage{min-height:250px;padding-top:30px}
-#modalBestKaryawan.admin-compact .modal-dialog{max-width:310px;width:calc(100% - 32px)}
-#modalBestKaryawan.admin-compact .bp-stage{min-height:165px;padding-top:14px}
-#modalBestKaryawan.admin-compact #bestKaryawanCards>.form-select{max-width:190px;margin:7px auto 0!important;font-size:11px;padding:4px 26px 4px 8px;height:30px}
-#modalBestKaryawan.admin-compact .bp-tabs button{font-size:11px;padding:6px 2px}
-#modalBestKaryawan.admin-compact .bp-ava{width:40px;height:40px;font-size:15px;line-height:35px}
-#modalBestKaryawan.admin-compact .bp-r1 .bp-ava{width:50px;height:50px;line-height:45px}
-#modalBestKaryawan.admin-compact .bp-kaki b{font-size:18px}
-#modalBestKaryawan.admin-compact .bp-r1 .bp-kaki{height:48px}
-#modalBestKaryawan.admin-compact .bp-r2 .bp-kaki{height:38px}
-#modalBestKaryawan.admin-compact .bp-r3 .bp-kaki{height:32px}
 .bp-tabs{display:flex;gap:6px}
 .bp-tabs button{flex:1;border:0;border-radius:99px;padding:7px 0;font-weight:700;font-size:13px;background:#e2e8f0;color:#334155;transition:.25s}
 .bp-tabs button.on{color:#fff;transform:scale(1.05)}
@@ -6944,7 +6935,6 @@ function openBestDeptPopup(manual){
   const awal = bdData.findIndex(p => p.items.length);
   if (awal < 0 && !manual) return openBestKaryawanPopup(false);
   const el = document.getElementById('modalBestKaryawan');
-  el.classList.toggle('admin-compact', !!currentUser && ['Super Admin','Admin HRD'].includes(currentUser.role));
   document.getElementById('bestPopupJudul').textContent = 'DEPARTEMEN TERBAIK';
   document.getElementById('bestPopupSubtitle').textContent = 'Apresiasi tingkat kehadiran terbaik';
   document.getElementById('chkDontShowBestToday').checked = localStorage.getItem(APP_PREFIX + 'mute_best_popup') === todayStr();
@@ -6958,7 +6948,6 @@ function openBestKaryawanPopup(manual){
   if (!kars.length) return;
   const bestModal = document.getElementById('modalBestKaryawan');
   const adminCompact = !!currentUser && ['Super Admin','Admin HRD'].includes(currentUser.role);
-  bestModal.classList.toggle('admin-compact', adminCompact);
   const mutedDate = localStorage.getItem(APP_PREFIX + 'mute_best_popup');
   if (!manual && mutedDate === todayStr()) return;
 
