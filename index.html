@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.19.0';
+const APP_VER = '2.20.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -814,9 +814,10 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <h6><i class="bi bi-person-badge me-1"></i> Profil &amp; Info Cuti Saya</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-primary fw-bold" onclick="openModalGantiPass()"><i class="bi bi-key-fill me-1"></i> Ganti Password</button>
-            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Terbaik</button>
+            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Minggu Ini</button>
             <button class="btn btn-sm btn-outline-primary" onclick="cetakKartu(currentUser.karyawanId)"><i class="bi bi-person-vcard me-1"></i> Cetak ID Card</button>
             <button class="btn btn-sm btn-primary-c" onclick="cetakProfil(currentUser.karyawanId)"><i class="bi bi-printer me-1"></i> Cetak Profil</button>
+            <button class="btn btn-sm btn-outline-success" onclick="kirimProfil(currentUser.karyawanId)"><i class="bi bi-send me-1"></i> Kirim Profil</button>
           </div>
         </div>
         <div class="panel-body p-0" id="profilSayaBody"></div>
@@ -956,7 +957,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <h6><i class="bi bi-award-fill text-warning me-1"></i> Dasbor Evaluasi &amp; Skor Kinerja Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-dark" id="btnKinSetKet" style="display:none" onclick="openKetKinerja()"><i class="bi bi-chat-square-text me-1"></i> Setting Keterangan</button>
-            <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Papan Karyawan Terbaik</button>
+            <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Minggu Ini</button>
             <button class="btn btn-sm btn-outline-primary" id="btnKinExport" onclick="exportKinerjaXLS()"><i class="bi bi-file-excel me-1"></i> Export Kinerja</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKinerjaModal()"><i class="bi bi-plus-lg me-1"></i> Input Penilaian KPI</button>
           </div>
@@ -1499,6 +1500,23 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
     </div>
 
     <!-- 10. LOG AKTIVITAS -->
+    <div class="section" id="sec-laporan">
+      <div class="panel">
+        <div class="panel-head"><h6><i class="bi bi-file-earmark-bar-graph me-1"></i> Pusat Laporan</h6><button class="btn btn-sm btn-outline-success" onclick="unduhLaporan()"><i class="bi bi-file-earmark-excel me-1"></i> Unduh Excel</button></div>
+        <div class="panel-body">
+          <div class="row g-2 mb-3">
+            <div class="col-12 col-md-4"><label class="form-label small">Jenis Laporan</label><select id="lapJenis" class="form-select" onchange="renderLaporan()"></select></div>
+            <div class="col-6 col-md-3"><label class="form-label small">Dari Tanggal</label><input type="date" id="lapDari" class="form-control" onchange="renderLaporan()"></div>
+            <div class="col-6 col-md-3"><label class="form-label small">Sampai Tanggal</label><input type="date" id="lapSampai" class="form-control" onchange="renderLaporan()"></div>
+            <div class="col-12 col-md-2"><label class="form-label small">Departemen</label><select id="lapDept" class="form-select" onchange="renderLaporan()"><option value="">Semua</option></select></div>
+          </div>
+          <div class="row g-2 mb-3" id="lapCards"></div>
+          <div class="table-responsive"><table class="table table-sm"><thead id="lapHead"></thead><tbody id="lapBody"></tbody></table></div>
+          <div class="small text-muted" id="lapInfo"></div>
+        </div>
+      </div>
+    </div>
+
     <div class="section" id="sec-logs">
       <div class="panel">
         <div class="panel-head">
@@ -1735,6 +1753,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
       <div class="modal-footer">
         <button class="btn btn-outline-secondary" onclick="cetakKartu(activeDetailId)"><i class="bi bi-person-vcard me-1"></i> Cetak ID Card</button>
         <button class="btn btn-outline-primary" onclick="cetakProfil(activeDetailId)"><i class="bi bi-printer me-1"></i> Cetak Profil</button>
+        <button class="btn btn-outline-success" onclick="kirimProfil(activeDetailId)"><i class="bi bi-send me-1"></i> Kirim Profil</button>
         <button class="btn btn-primary-c perm-edit" onclick="editFromDetail()"><i class="bi bi-pencil me-1"></i> Edit Data</button>
       </div>
     </div>
@@ -2110,9 +2129,18 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
   </div>
 </div>
 
-<!-- ==================== POPUP KARYAWAN TERBAIK (HARI INI, BULAN INI, TAHUN INI) ==================== -->
+<!-- ==================== POPUP KARYAWAN MINGGU INI, BULAN INI, TAHUN INI ==================== -->
 <style>
-#modalBestKaryawan .modal-dialog{max-width:420px}
+#modalBestKaryawan .modal-dialog{max-width:360px;width:calc(100% - 24px)}
+#modalBestKaryawan .bp-stage{min-height:205px;padding-top:24px}
+#modalBestKaryawan #bestKaryawanCards>.form-select{max-width:190px;margin:7px auto 0!important;font-size:11px;padding:4px 26px 4px 8px;height:30px}
+#modalBestKaryawan .bp-tabs button{font-size:11px;padding:6px 2px}
+#modalBestKaryawan .bp-ava{width:48px;height:48px;font-size:18px;line-height:42px}
+#modalBestKaryawan .bp-r1 .bp-ava{width:62px;height:62px;line-height:56px}
+#modalBestKaryawan .bp-kaki b{font-size:18px}
+#modalBestKaryawan .bp-r1 .bp-kaki{height:62px}
+#modalBestKaryawan .bp-r2 .bp-kaki{height:48px}
+#modalBestKaryawan .bp-r3 .bp-kaki{height:40px}
 .bp-tabs{display:flex;gap:6px}
 .bp-tabs button{flex:1;border:0;border-radius:99px;padding:7px 0;font-weight:700;font-size:13px;background:#e2e8f0;color:#334155;transition:.25s}
 .bp-tabs button.on{color:#fff;transform:scale(1.05)}
@@ -2140,7 +2168,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header py-2" style="background:linear-gradient(135deg,#1e3a5f,#0f172a)">
-        <h6 class="modal-title text-white"><i class="bi bi-trophy-fill text-warning me-1"></i> Karyawan Terbaik</h6>
+        <h6 class="modal-title text-white"><i class="bi bi-trophy-fill text-warning me-1"></i> Karyawan Minggu Ini</h6>
         <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body p-2">
@@ -2339,6 +2367,7 @@ const MENU_CATALOG = [
   { id:'users', label:'Setting User', icon:'bi-person-gear', group:'Administrasi' },
   { id:'otoritas', label:'Otoritas & Setting Menu', icon:'bi-shield-lock-fill', group:'Administrasi' },
   { id:'logs', label:'Log Aktivitas', icon:'bi-clock-history', group:'Administrasi' },
+  { id:'laporan', label:'Laporan', icon:'bi-file-earmark-bar-graph', group:'Administrasi' },
   { id:'pengumuman', label:'Pengumuman & Informasi', icon:'bi-megaphone-fill', group:'Utama', render:()=>renderPengumuman() },
   { id:'pengaturan', label:'Pengaturan & Tema', icon:'bi-gear-fill', group:'Administrasi' }
 ];
@@ -2393,6 +2422,11 @@ const DEFAULT_ROLES = {
     users:{v:0,c:0,e:0,d:0}, otoritas:{v:0,c:0,e:0,d:0}, logs:{v:0,c:0,e:0,d:0}, pengaturan:{v:0,c:0,e:0,d:0}
   }
 };
+// Role khusus petugas Absensi: fokus pada pengelolaan kehadiran dan laporan absensi.
+DEFAULT_ROLES['Absensi'] = Object.assign(JSON.parse(JSON.stringify(DEFAULT_ROLES['Payroll Operator'] || {})), {
+  dashboard:{v:1,c:0,e:0,d:0}, absensi:{v:1,c:1,e:1,d:0}, laporan:{v:1,c:0,e:0,d:0}
+});
+
 // Role unit Klinik: menu karyawan (ESS) + verifikasi sakit; absensi hanya lihat
 DEFAULT_ROLES['Klinik'] = Object.assign(JSON.parse(JSON.stringify(DEFAULT_ROLES['Karyawan'] || {})), { absensi:{v:1,c:0,e:0,d:0}, klinik:{v:1,c:0,e:1,d:0} });
 
@@ -2415,7 +2449,7 @@ function lengkapiRoles(){
   }
   let changed = false;
   const ESS = ['Karyawan','Kepala Seksi','Kepala Bagian'];
-  ['Kepala Seksi','Kepala Bagian','Payroll Jabatan','Payroll Operator','Klinik'].forEach(n => {
+  ['Kepala Seksi','Kepala Bagian','Payroll Jabatan','Payroll Operator','Klinik','Absensi'].forEach(n => {
     if (!roles[n] && DEFAULT_ROLES[n]) { roles[n] = JSON.parse(JSON.stringify(DEFAULT_ROLES[n])); changed = true; }
   });
   Object.keys(roles).forEach(n => {
@@ -2430,6 +2464,7 @@ function lengkapiRoles(){
     isi('cutisaya', ess ? {v:1,c:1,e:n!=='Karyawan'?1:0,d:0} : Z());
     isi('idcard',   {v:adm?1:0,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('pengumuman', {v:1,c:adm?1:0,e:adm?1:0,d:adm?1:0});
+    isi('laporan', (sa || n === 'Admin HRD' || n === 'Klinik' || n === 'Absensi') ? {v:1,c:0,e:0,d:0} : Z());
     isi('klinik', adm ? {v:1,c:0,e:1,d:0} : Z());
   isi('kesehatan', n === 'Klinik' ? {v:1,c:1,e:1,d:1} : (n === 'Admin HRD' ? {v:1,c:0,e:0,d:0} : Z()));
   isi('kesehatansaya', (ess || n === 'Klinik') ? {v:1,c:1,e:1,d:0} : Z());
@@ -2960,6 +2995,7 @@ function goPage(pageId){
   if (pageId === 'users') renderUsers();
   if (pageId === 'otoritas') renderOtoritas();
   if (pageId === 'logs') renderLogs();
+  if (pageId === 'laporan') initLaporan();
   if (pageId === 'pengumuman') isiFormPengumuman();
   if (pageId === 'pengaturan') loadPengaturan();
   if (meta && typeof meta.render === 'function') meta.render();
@@ -3736,6 +3772,25 @@ function renderIdCard(){
   document.getElementById('idcJab').disabled = !!boleh;
   document.getElementById('idcWarna').innerHTML = depts.map((d,i) => `<label class="d-flex align-items-center gap-2 mb-2"><input type="color" class="form-control form-control-color" value="${warnaDept(d)}" data-i="${i}" ${boleh} onchange="simpanOpsiKartu(DB.get('depts',[])[this.dataset.i], this.value)"><span>${esc(d)}</span></label>`).join('');
   pratinjauKartu();
+}
+
+async function kirimProfil(id){
+  const a = DB.get('karyawan', []).find(x => String(x.id) === String(id));
+  if (!a) return toast('Data profil tidak ditemukan.');
+  const st = DB.get('settings', {});
+  const isi = [
+    `PROFIL KARYAWAN - ${st.company || 'PT. INSANSANDANG INTERNUSA'}`,
+    `Nama: ${a.nama || '-'}`, `NIP: ${a.nip || '-'}`, `NIK: ${a.nik || '-'}`,
+    `Departemen: ${a.dept || '-'}`, `Bagian: ${a.bagian || '-'}`, `Jabatan: ${a.jabatan || '-'}`,
+    `Status: ${a.statusKar || a.status || '-'}`, `Tanggal Masuk: ${a.tglMasuk ? tglID(a.tglMasuk) : '-'}`,
+    `No. HP: ${a.hp || '-'}`, `Email: ${a.email || '-'}`
+  ].join('\n');
+  try {
+    if (navigator.share) await navigator.share({ title:`Profil ${a.nama || 'Karyawan'}`, text:isi });
+    else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(isi); toast('Ringkasan profil disalin. Silakan kirim melalui WhatsApp/email.'); }
+    else { window.prompt('Salin ringkasan profil berikut:', isi); }
+    addLog('Kirim Profil Karyawan', `${a.nama} (${a.nip})`);
+  } catch(e) { if (e.name !== 'AbortError') toast('Tidak dapat membuka fitur berbagi pada perangkat ini.'); }
 }
 
 function cetakProfil(id){
@@ -5801,6 +5856,44 @@ function simpanOtoritas(){
 }
 
 // ==================== 9. LOGS, EXPORT/IMPORT & PENGATURAN ====================
+let _lapRows = [], _lapCols = [];
+function initLaporan(){
+  const role = currentUser?.role || '';
+  const jenis = document.getElementById('lapJenis');
+  const opsi = role === 'Klinik' ? [['kesehatan','Pemeriksaan Kesehatan'],['surat','Surat SDL / SDP']] :
+    role === 'Absensi' ? [['absensi','Laporan Absensi']] :
+    [['karyawan','Data Karyawan'],['absensi','Laporan Absensi'],['cuti','Laporan Cuti'],['kesehatan','Pemeriksaan Kesehatan'],['surat','Surat SDL / SDP']];
+  jenis.innerHTML = opsi.map(x=>`<option value="${x[0]}">${x[1]}</option>`).join('');
+  const dept = document.getElementById('lapDept');
+  dept.innerHTML = '<option value="">Semua</option>' + DB.get('depts',[]).map(d=>`<option value="${esc(d)}">${esc(d)}</option>`).join('');
+  const today = todayStr();
+  if (!document.getElementById('lapDari').value) document.getElementById('lapDari').value = today.slice(0,8)+'01';
+  if (!document.getElementById('lapSampai').value) document.getElementById('lapSampai').value = today;
+  renderLaporan();
+}
+function renderLaporan(){
+  const type=document.getElementById('lapJenis')?.value||'absensi', dari=document.getElementById('lapDari')?.value||'', sampai=document.getElementById('lapSampai')?.value||'', dept=document.getElementById('lapDept')?.value||'';
+  const inRange=t=>!t||((!dari||String(t)>=dari)&&(!sampai||String(t)<=sampai));
+  const km=new Map(DB.get('karyawan',[]).map(k=>[String(k.id),k]));
+  let rows=[];
+  if(type==='karyawan') rows=DB.get('karyawan',[]).filter(k=>(!dept||k.dept===dept)).map(k=>({'NIP':k.nip,'Nama':k.nama,'Departemen':k.dept||'','Bagian':k.bagian||'','Jabatan':k.jabatan||'','Status':k.statusKar||k.status||'','Tanggal Masuk':k.tglMasuk||''}));
+  if(type==='absensi') rows=DB.get('absensi',[]).filter(a=>inRange(a.tgl)&&(!dept||(km.get(String(a.karId))||{}).dept===dept)).map(a=>{const k=km.get(String(a.karId))||{};return {'Tanggal':a.tgl||'','NIP':k.nip||a.nip||'','Nama':k.nama||a.nama||'','Departemen':k.dept||'','Jam Masuk':a.jamIn||a.masuk||'','Jam Keluar':a.jamOut||a.pulang||'','Status':a.status||'','Keterangan':a.ket||''};});
+  if(type==='cuti') rows=DB.get('cuti',[]).filter(c=>inRange(c.tglAjuan||c.tanggal||c.tglMulai)&&(!dept||(km.get(String(c.karId))||{}).dept===dept)).map(c=>{const k=km.get(String(c.karId))||{};return {'Tgl Pengajuan':c.tglAjuan||c.tanggal||'','NIP':k.nip||'','Nama':k.nama||'','Departemen':k.dept||'','Jenis':c.jenis||'','Mulai':c.tglMulai||'','Selesai':c.tglSelesai||'','Status':c.status||''};});
+  if(type==='kesehatan') rows=DB.get('kes_cek',[]).filter(c=>inRange(c.tgl)&&(!dept||(km.get(String(c.karId))||{}).dept===dept)).map(c=>{const k=km.get(String(c.karId))||{};return {'Tanggal':c.tgl||'','NIP':k.nip||c.nik||'','Nama':k.nama||'','Departemen':k.dept||'','Periode':c.periode||'','TB':c.tb??'','BB':c.bb??'','Tensi':kesTensi(c),'Sumber':c.sumber||'','Status Verifikasi':c.verifStatus||'Menunggu'};});
+  if(type==='surat') rows=DB.get('kes_surat',[]).filter(c=>inRange(c.tanggal)&&(!dept||(km.get(String(c.karId))||{}).dept===dept)).map(c=>{const k=km.get(String(c.karId))||{};return {'Tanggal':c.tanggal||'','NIP':k.nip||'','Nama':k.nama||'','Departemen':k.dept||'','Jenis':c.jenis||'','Jumlah Hari':c.hari||'','Status':c.status||''};});
+  _lapRows=rows; _lapCols=rows.length?Object.keys(rows[0]):(['karyawan','absensi','cuti','kesehatan','surat'].includes(type)?({'karyawan':['NIP','Nama','Departemen','Bagian','Jabatan','Status','Tanggal Masuk'],'absensi':['Tanggal','NIP','Nama','Departemen','Jam Masuk','Jam Keluar','Status','Keterangan'],'cuti':['Tgl Pengajuan','NIP','Nama','Departemen','Jenis','Mulai','Selesai','Status'],'kesehatan':['Tanggal','NIP','Nama','Departemen','Periode','TB','BB','Tensi','Sumber','Status Verifikasi'],'surat':['Tanggal','NIP','Nama','Departemen','Jenis','Jumlah Hari','Status']}[type]):[]);
+  document.getElementById('lapCards').innerHTML=`<div class="col-6 col-md-3"><div class="stat-card c2"><div><div class="lbl">Jumlah Data</div><div class="val">${rows.length}</div></div></div></div>`;
+  document.getElementById('lapHead').innerHTML=`<tr>${_lapCols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr>`;
+  document.getElementById('lapBody').innerHTML=rows.slice(0,500).map(r=>`<tr>${_lapCols.map(c=>`<td>${esc(r[c]??'-')}</td>`).join('')}</tr>`).join('')||`<tr><td colspan="${Math.max(_lapCols.length,1)}" class="text-center text-muted py-4">Tidak ada data pada filter ini.</td></tr>`;
+  document.getElementById('lapInfo').textContent=rows.length>500?`Menampilkan 500 dari ${rows.length} data. Unduh Excel untuk seluruh data.`:`Menampilkan ${rows.length} data.`;
+}
+function unduhLaporan(){
+  if(!_lapRows.length) return toast('Tidak ada data laporan untuk diunduh.');
+  const ws=XLSX.utils.json_to_sheet(_lapRows), wb=XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb,ws,'Laporan');
+  const type=document.getElementById('lapJenis')?.value||'laporan'; XLSX.writeFile(wb,`Laporan_${type}_${todayStr()}.xlsx`);
+  addLog('Unduh Laporan',`${type}: ${_lapRows.length} baris`);
+}
+
 function renderLogs(){
   const logs = DB.get('logs', []);
   const kar = DB.get('karyawan', []), users = DB.get('users', []);
@@ -6098,6 +6191,16 @@ function temaReset(){ pilihTemaPreset('lavender'); toast('✅ Tema dikembalikan 
 // ==================== 10. EVALUASI KINERJA & POPUP KARYAWAN TERBAIK ====================
 let chKinerjaTop = null;
 
+function rentangMingguIni(){
+  const d = new Date(todayStr() + 'T12:00:00');
+  const day = (d.getDay() + 6) % 7; // Senin = 0
+  const mulai = new Date(d); mulai.setDate(d.getDate() - day);
+  const akhir = new Date(mulai); akhir.setDate(mulai.getDate() + 6);
+  const iso = x => `${x.getFullYear()}-${String(x.getMonth()+1).padStart(2,'0')}-${String(x.getDate()).padStart(2,'0')}`;
+  return { mulai:iso(mulai), akhir:iso(akhir) };
+}
+function labelMingguIni(){ const r=rentangMingguIni(); return `${tglID(r.mulai)} – ${tglID(r.akhir)}`; }
+
 function hitungSkorPeriode(mode, bulan){
   const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
   const absAll = DB.get('absensi', []);
@@ -6109,6 +6212,7 @@ function hitungSkorPeriode(mode, bulan){
   const matchPeriode = tgl => {
     if (!tgl) return false;
     if (mode === 'hari') return tgl === today;
+    if (mode === 'minggu') { const r = rentangMingguIni(); return String(tgl) >= r.mulai && String(tgl) <= r.akhir; }
     if (mode === 'bulan') return String(tgl).startsWith(bulanPrefix);
     return String(tgl).startsWith(tahunPrefix);
   };
@@ -6297,7 +6401,7 @@ function renderKinerja(){
       : '<div class="col-12"><div class="alert alert-warning mb-0">Akun Anda belum terhubung ke data karyawan, sehingga skor kinerja belum bisa ditampilkan. Hubungi HRD.</div></div>';
   } else {
     hi.innerHTML = [
-      { badge:'TERBAIK HARI INI', periode:tglPanjang(todayStr()), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari')) },
+      { badge:'KARYAWAN MINGGU INI', periode:labelMingguIni(), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('minggu')) },
       { badge:'TERBAIK BULANAN', periode:`${BULAN[bln - 1]} ${thn}`, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan)) },
       { badge:'TERBAIK TAHUN INI', periode:`Tahun ${thn}`, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan)) }
     ].map(htmlPapanTerbaik).join('');
@@ -6536,7 +6640,7 @@ function tampilPodium(tab, dept){
     ? `<select class="form-select form-select-sm mt-2" onchange="tampilPodium(${tab}, +this.value)">${p.groups.map((x, i) => `<option value="${i}"${i === bpDept ? ' selected' : ''}>${esc(x.dept)}</option>`).join('')}</select>`
     : `<div class="text-center fw-bold small text-primary mt-2">${g ? esc(g.dept) : ''}</div>`;
   document.getElementById('bestKaryawanCards').innerHTML = `
-    <div class="bp-tabs">${bpData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilPodium(${i})">${['Hari Ini','Bulanan','Tahunan'][i]}</button>`).join('')}</div>
+    <div class="bp-tabs">${bpData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilPodium(${i})">${['Minggu Ini','Bulanan','Tahunan'][i]}</button>`).join('')}</div>
     ${pilihDept}
     <div class="bp-stage">${confetti}${kolom ? `<div class="bp-podium">${kolom}</div>` : '<div class="text-center text-white-50 small" style="padding-top:80px">Belum ada data penilaian.</div>'}</div>
     <div class="text-center small text-muted mt-1">${esc(p.periode)}</div>`;
@@ -6566,7 +6670,7 @@ function openBestKaryawanPopup(manual){
   const selfView = kinerjaHanyaSaya();
   const deptScope = selfView ? String(karyawanSaya()?.dept || '') : '';
   const periods = [
-    { badge:'TERBAIK HARI INI', periode:tglPanjang(today), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('hari'), deptScope) },
+    { badge:'KARYAWAN MINGGU INI', periode:labelMingguIni(), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('minggu'), deptScope) },
     { badge:'TERBAIK BULANAN', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan), deptScope) },
     { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan), deptScope) }
   ];
