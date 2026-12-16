@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.21.0';
+const APP_VER = '2.22.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -1022,6 +1022,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportModal()"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportKaryawanXLS()"><i class="bi bi-file-excel"></i> Export Excel</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKaryawanModal()"><i class="bi bi-plus-lg"></i> Tambah Karyawan</button>
+            <button class="btn btn-sm btn-outline-warning" id="btnProfilIzinMassal" onclick="profilOtorisasiMassal(true)"><i class="bi bi-shield-check"></i> Izinkan Edit Profil Massal</button>
+            <button class="btn btn-sm btn-outline-secondary" id="btnProfilCabutMassal" onclick="profilOtorisasiMassal(false)"><i class="bi bi-shield-x"></i> Cabut Izin Massal</button>
           </div>
         </div>
         <div class="panel-body">
@@ -1717,6 +1719,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
                     </div>
                     <textarea class="form-control" id="kDomisili" rows="2"></textarea>
                   </div>
+          <div class="col-md-6"><label class="form-label">Kode Pos</label><input class="form-control" id="kKodePos" maxlength="5" inputmode="numeric" placeholder="Contoh: 40287"></div>
                   <div class="col-md-6"><label class="form-label">Nama Kontak Darurat</label><input class="form-control" id="kDaruratNama"></div>
                   <div class="col-md-6"><label class="form-label">No. HP Kontak Darurat</label><input class="form-control" id="kDaruratHp"></div>
                 </div>
@@ -2132,16 +2135,18 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 
 <!-- ==================== POPUP TERBAIK MINGGU INI, BULAN INI, TAHUN INI ==================== -->
 <style>
-#modalBestKaryawan .modal-dialog{max-width:310px;width:calc(100% - 32px)}
-#modalBestKaryawan .bp-stage{min-height:165px;padding-top:14px}
-#modalBestKaryawan #bestKaryawanCards>.form-select{max-width:190px;margin:7px auto 0!important;font-size:11px;padding:4px 26px 4px 8px;height:30px}
-#modalBestKaryawan .bp-tabs button{font-size:11px;padding:6px 2px}
-#modalBestKaryawan .bp-ava{width:40px;height:40px;font-size:15px;line-height:35px}
-#modalBestKaryawan .bp-r1 .bp-ava{width:50px;height:50px;line-height:45px}
-#modalBestKaryawan .bp-kaki b{font-size:18px}
-#modalBestKaryawan .bp-r1 .bp-kaki{height:48px}
-#modalBestKaryawan .bp-r2 .bp-kaki{height:38px}
-#modalBestKaryawan .bp-r3 .bp-kaki{height:32px}
+#modalBestKaryawan .modal-dialog{max-width:520px;width:calc(100% - 32px)}
+#modalBestKaryawan .bp-stage{min-height:250px;padding-top:30px}
+#modalBestKaryawan.admin-compact .modal-dialog{max-width:310px;width:calc(100% - 32px)}
+#modalBestKaryawan.admin-compact .bp-stage{min-height:165px;padding-top:14px}
+#modalBestKaryawan.admin-compact #bestKaryawanCards>.form-select{max-width:190px;margin:7px auto 0!important;font-size:11px;padding:4px 26px 4px 8px;height:30px}
+#modalBestKaryawan.admin-compact .bp-tabs button{font-size:11px;padding:6px 2px}
+#modalBestKaryawan.admin-compact .bp-ava{width:40px;height:40px;font-size:15px;line-height:35px}
+#modalBestKaryawan.admin-compact .bp-r1 .bp-ava{width:50px;height:50px;line-height:45px}
+#modalBestKaryawan.admin-compact .bp-kaki b{font-size:18px}
+#modalBestKaryawan.admin-compact .bp-r1 .bp-kaki{height:48px}
+#modalBestKaryawan.admin-compact .bp-r2 .bp-kaki{height:38px}
+#modalBestKaryawan.admin-compact .bp-r3 .bp-kaki{height:32px}
 .bp-tabs{display:flex;gap:6px}
 .bp-tabs button{flex:1;border:0;border-radius:99px;padding:7px 0;font-weight:700;font-size:13px;background:#e2e8f0;color:#334155;transition:.25s}
 .bp-tabs button.on{color:#fff;transform:scale(1.05)}
@@ -3411,6 +3416,7 @@ function getFilteredKaryawan(){
 }
 
 function renderKaryawan(){
+  ['btnProfilIzinMassal','btnProfilCabutMassal'].forEach(id=>{const b=document.getElementById(id);if(b)b.style.display=profilIsAdmin()?'':'none';});
   fillDropdownMaster();
   const all = DB.get('karyawan', []), list = getFilteredKaryawan();
   document.getElementById('karCount').textContent = `Menampilkan ${list.length} dari ${all.length} karyawan`;
@@ -3454,7 +3460,7 @@ function openKaryawanModal(id){
   if (id){
     const a = DB.get('karyawan', []).find(x => x.id == id);
     if (!a) return;
-    const map = { kNama:'nama', kJk:'jk', kNik:'nik', kTempatLahir:'tempatLahir', kTglLahir:'tglLahir', kAgama:'agama', kNikah:'statusNikah', kGolDarah:'golDarah', kPendidikan:'pendidikan', kNip:'nip', kIdAbsen:'idAbsen', kStatusKar:'statusKar', kDept:'dept', kJabatan:'jabatan', kTglMasuk:'tglMasuk', kTglAkhirKontrak:'tglAkhirKontrak', kStatus:'status', kHp:'hp', kEmail:'email', kAlamat:'alamat', kDomisili:'domisili', kDaruratNama:'daruratNama', kDaruratHp:'daruratHp', kBank:'bank', kRek:'rek', kNpwp:'npwp', kBpjsTk:'bpjsTk', kBpjsKes:'bpjsKes', kWaris:'waris', kWarisHub:'warisHub', kWarisHp:'warisHp' };
+    const map = { kNama:'nama', kJk:'jk', kNik:'nik', kTempatLahir:'tempatLahir', kTglLahir:'tglLahir', kAgama:'agama', kNikah:'statusNikah', kGolDarah:'golDarah', kPendidikan:'pendidikan', kNip:'nip', kIdAbsen:'idAbsen', kStatusKar:'statusKar', kDept:'dept', kJabatan:'jabatan', kTglMasuk:'tglMasuk', kTglAkhirKontrak:'tglAkhirKontrak', kStatus:'status', kHp:'hp', kEmail:'email', kAlamat:'alamat', kDomisili:'domisili', kKodePos:'kodePos', kDaruratNama:'daruratNama', kDaruratHp:'daruratHp', kBank:'bank', kRek:'rek', kNpwp:'npwp', kBpjsTk:'bpjsTk', kBpjsKes:'bpjsKes', kWaris:'waris', kWarisHub:'warisHub', kWarisHp:'warisHp' };
     Object.entries(map).forEach(([elId, key]) => { if (a[key] !== undefined) document.getElementById(elId).value = a[key]; });
     const isSame = !!(a.alamat && a.domisili && a.alamat.trim() === a.domisili.trim());
     document.getElementById('kDomisiliSama').checked = isSame;
@@ -3526,7 +3532,7 @@ function simpanKaryawan(){
     agama: g('kAgama'), statusNikah: g('kNikah'), golDarah: g('kGolDarah'), pendidikan: g('kPendidikan'),
     nip, idAbsen: g('kIdAbsen'), statusKar: g('kStatusKar'), dept: g('kDept'), bagian: g('kBagian'), jabatan: g('kJabatan'),
     tglMasuk, tglAkhirKontrak: g('kTglAkhirKontrak'), status: g('kStatus'),
-    hp: g('kHp'), email: g('kEmail'), alamat: g('kAlamat'), domisili: g('kDomisili'),
+    hp: g('kHp'), email: g('kEmail'), alamat: g('kAlamat'), domisili: g('kDomisili'), kodePos: g('kKodePos'),
     daruratNama: g('kDaruratNama'), daruratHp: g('kDaruratHp'),
     bank: g('kBank'), rek: g('kRek'), npwp: g('kNpwp'), bpjsTk: g('kBpjsTk'), bpjsKes: g('kBpjsKes'),
     waris: g('kWaris'), warisHub: g('kWarisHub'), warisHp: g('kWarisHp'),
@@ -3572,7 +3578,7 @@ function buildProfilHTML(a){
   const groups = [
     { t:'Data Pribadi', rows:[['Nama Lengkap',a.nama],['NIK (KTP)',a.nik],['Jenis Kelamin',a.jk==='L'?'Laki-laki':'Perempuan'],['Tempat, Tgl Lahir',`${a.tempatLahir||'-'}, ${tglPanjang(a.tglLahir)}`],['Umur',hitungUmur(a.tglLahir)],['Agama',a.agama],['Status Pernikahan',a.statusNikah],['Golongan Darah',a.golDarah],['Pendidikan',a.pendidikan]] },
     { t:'Kepegawaian & Hak Cuti', rows:[['NIP',a.nip],['Departemen',a.dept],['Bagian / Seksi',a.bagian || '-'],['Jabatan',a.jabatan],['Status Kerja',a.statusKar],['Tanggal Masuk',tglPanjang(a.tglMasuk)],['Masa Kerja',hitungMasaKerja(a.tglMasuk)],['Akhir Kontrak',a.tglAkhirKontrak ? tglPanjang(a.tglAkhirKontrak) : '-'],['Mulai Hak Cuti',`${tglPanjang(hak.tglMulai)} (${hak.basisLabel})`],['Saldo Cuti Tahunan',`${hak.sisa} hari tersisa (dari ${hak.kuota} hr)`]] },
-    { t:'Kontak & Alamat', rows:[['No. HP / WA',a.hp],['E-mail',a.email],['Alamat KTP',a.alamat],['Alamat Domisili',a.domisili],['Kontak Darurat',`${a.daruratNama||'-'} (${a.daruratHp||'-'})`]] },
+    { t:'Kontak & Alamat', rows:[['No. HP / WA',a.hp],['E-mail',a.email],['Alamat KTP',a.alamat],['Alamat Domisili',a.domisili],['Kode Pos',a.kodePos],['Kontak Darurat',`${a.daruratNama||'-'} (${a.daruratHp||'-'})`]] },
     { t:'Bank, Pajak, BPJS & Ahli Waris', rows:[['Bank & Rekening',`${a.bank||'-'} — ${a.rek||'-'}`],['NPWP',a.npwp],['BPJS Ketenagakerjaan',a.bpjsTk],['BPJS Kesehatan',a.bpjsKes],['Ahli Waris',`${a.waris||'-'} (${a.warisHub||'-'})`],['No. HP Ahli Waris',a.warisHp]] }
   ];
 
@@ -3627,7 +3633,7 @@ function renderProfilSaya(){
 }
 
 // Otorisasi edit profil mandiri dikendalikan Admin pada detail karyawan.
-const PROFIL_SELF_FIELDS = ['hp','email','alamat','domisili','daruratNama','daruratHp','pendidikan','statusNikah','golDarah'];
+const PROFIL_SELF_FIELDS = ['hp','email','alamat','domisili','kodePos','daruratNama','daruratHp','pendidikan','statusNikah','golDarah'];
 function profilIsAdmin(){ return !!currentUser && (currentUser.role === 'Super Admin' || (['Admin HRD'].includes(currentUser.role) && canAccess('karyawan','e'))); }
 function profilToggleOtorisasi(id){
   if (!profilIsAdmin()) return toast('⛔ Hanya Admin yang dapat memberikan otorisasi.');
@@ -3636,10 +3642,24 @@ function profilToggleOtorisasi(id){
   addLog('Otorisasi Edit Profil', `${a.nama}: ${a.profilSelfEdit?'Diizinkan':'Dicabut'}`);
   lihatDetailKar(id); toast(a.profilSelfEdit?'Izin edit profil diberikan.':'Izin edit profil dicabut.');
 }
+function profilOtorisasiMassal(aktif){
+  if(!profilIsAdmin()) return toast('⛔ Hanya Admin yang dapat mengatur otorisasi.');
+  const list=DB.get('karyawan',[]);
+  const target=list.filter(a=>a.status==='aktif');
+  if(!target.length) return toast('Tidak ada karyawan aktif.');
+  const aksi=aktif?'memberikan izin edit profil kepada':'mencabut izin edit profil dari';
+  if(!confirm(`Anda akan ${aksi} ${target.length} karyawan aktif sekaligus. Lanjutkan?`)) return;
+  target.forEach(a=>{a.profilSelfEdit=!!aktif;});
+  DB.set('karyawan',list);
+  addLog('Otorisasi Edit Profil Massal',`${aktif?'Diizinkan':'Dicabut'} untuk ${target.length} karyawan aktif`);
+  toast(`${aktif?'Izin edit':'Izin edit'} ${aktif?'diberikan':'dicabut'} untuk ${target.length} karyawan aktif.`);
+  renderKaryawan();
+}
+
 function profilFormEdit(){
   const a=DB.get('karyawan',[]).find(x=>String(x.id)===String(currentUser?.karyawanId));
   if(!a || !a.profilSelfEdit) return toast('⛔ Admin belum memberikan izin edit profil.');
-  const fields=[['hp','No. HP / WhatsApp','text'],['email','Email','email'],['alamat','Alamat KTP','textarea'],['domisili','Alamat Domisili','textarea'],['daruratNama','Nama Kontak Darurat','text'],['daruratHp','No. HP Kontak Darurat','text'],['pendidikan','Pendidikan Terakhir','text'],['statusNikah','Status Pernikahan','text'],['golDarah','Golongan Darah','text']];
+  const fields=[['hp','No. HP / WhatsApp','text'],['email','Email','email'],['alamat','Alamat KTP','textarea'],['domisili','Alamat Domisili','textarea'],['kodePos','Kode Pos','text'],['daruratNama','Nama Kontak Darurat','text'],['daruratHp','No. HP Kontak Darurat','text'],['pendidikan','Pendidikan Terakhir','text'],['statusNikah','Status Pernikahan','text'],['golDarah','Golongan Darah','text']];
   document.getElementById('modalEditProfilBody').innerHTML=fields.map(([k,l,t])=>`<div class="mb-2"><label class="form-label small fw-bold">${l}</label>${t==='textarea'?`<textarea class="form-control" id="pe_${k}" rows="2">${esc(a[k]||'')}</textarea>`:`<input class="form-control" type="${t}" id="pe_${k}" value="${esc(a[k]||'')}">`}</div>`).join('');
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditProfil')).show();
 }
@@ -6685,6 +6705,9 @@ function bulanKinerja(){
 function openBestKaryawanPopup(manual){
   const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
   if (!kars.length) return;
+  const bestModal = document.getElementById('modalBestKaryawan');
+  const adminCompact = !!currentUser && ['Super Admin','Admin HRD'].includes(currentUser.role);
+  bestModal.classList.toggle('admin-compact', adminCompact);
   const mutedDate = localStorage.getItem(APP_PREFIX + 'mute_best_popup');
   if (!manual && mutedDate === todayStr()) return;
 
