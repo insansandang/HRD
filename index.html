@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.28.0';
+const APP_VER = '2.29.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -6422,6 +6422,7 @@ function hitungSkorPeriode(mode, bulan){
   return perKar.map(({ a, abs }) => {
     const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
     let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0, tdkLengkap = 0;
+    const rincian = [];
     abs.forEach(r => {
       // Nilai ulang dari jam scan + jadwal (shift / satpam / NS Geser); poin terlambat/pulang cepat bertingkat
       const e = absEfektif(r, a);
@@ -6433,6 +6434,7 @@ function hitungSkorPeriode(mode, bulan){
       const p = e.poinMenit != null ? e.poinMenit : (st.startsWith('Sakit') ? POIN.Sakit : POIN[st]);
       if (p === undefined) return;
       poin += p; dinilai++;
+      rincian.push({ tgl:r.tgl, masuk:r.jamIn, pulang:r.jamOut, st, p, telat:e.telatMnt, cepat:e.cepatMnt });
       if (st === 'Hadir' || st === 'Dinas Luar') hadirTepat++;
       if (st.includes('Terlambat') || st.includes('Telat')) telat++;
       if (st.includes('Pulang Cepat')) cepat++;
@@ -6461,7 +6463,7 @@ function hitungSkorPeriode(mode, bulan){
       : Math.round(((skorDisiplin * PN.bobot + nilaiKpi * (100 - PN.bobot)) / 100) * 10) / 10;
 
     return { kar: a, basis, adaData, dinilai, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti, tdkLengkap,
-      skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
+      rincian, skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
       catatanTerakhir, jumlahPenilaian: kpis.length };
   }).sort((x, y) => (y.adaData - x.adaData) || (y.skorAkhir - x.skorAkhir) || (y.hadirTepat - x.hadirTepat)
     || (x.alpa - y.alpa) || (x.telat - y.telat) || (x.kar.nama || '').localeCompare(y.kar.nama || ''));
@@ -6579,7 +6581,7 @@ function renderKinerja(){
     const cardSaya = (title, sub, item, cls, m, b) => {
       if (!item || !item.adaData) return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-person-check"></i></div><div><div class="lbl">${title}</div><div class="val fs-6">Belum Ada Data</div><div class="sub">${sub}</div></div></div></div>`;
       const k = getKeteranganKinerja(item, m, b);
-      return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-person-check-fill"></i></div><div><div class="lbl">${title}</div><div class="val" style="font-size:20px">${item.skorAkhir}</div><div class="sub">${sub} • <b>${k.note ? esc(k.note) : k.label}</b></div></div></div></div>`;
+      return `<div class="col-md-4"><div class="stat-card ${cls}"><div class="ico"><i class="bi bi-person-check-fill"></i></div><div><div class="lbl">${title}</div><div class="val" style="font-size:20px;cursor:pointer" onclick="bukaRincian('${item.kar.id}','${m}','${b}')">${item.skorAkhir} <i class="bi bi-search small"></i></div><div class="sub">${sub} • <b>${k.note ? esc(k.note) : k.label}</b></div></div></div></div>`;
     };
     hi.innerHTML = ks
       ? cardSaya('Skor Saya Hari Ini', tglPanjang(todayStr()), mine(hitungSkorPeriode('hari')), '', 'hari', bulan) +
@@ -6599,6 +6601,7 @@ function renderKinerja(){
   isiCatatanPoin();
 
   const allScored = hitungSkorPeriode(mode, bulan);
+  kinCtx = { mode, bulan };
   const deptSaya = String(ks?.dept || '').trim().toLowerCase();
   const filtered = self
     ? allScored.filter(item => deptSaya && String(item.kar.dept || '').trim().toLowerCase() === deptSaya)
@@ -6626,7 +6629,7 @@ function renderKinerja(){
       <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Tdk Lengkap ${item.tdkLengkap} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
       <td class="text-center fw-bold text-primary">${item.skorDisiplin}</td>
       <td class="text-center fw-bold text-success">${item.nilaiKpi} <small class="text-muted">(${item.jumlahPenilaian}x)</small></td>
-      <td class="text-center"><span class="badge bg-dark fs-6">${item.adaData ? item.skorAkhir : '-'}</span></td>
+      <td class="text-center"><button type="button" class="badge bg-dark fs-6 border-0 text-decoration-underline" onclick="bukaRincian('${a.id}',kinCtx.mode,kinCtx.bulan)" title="Lihat absensi">${item.adaData ? item.skorAkhir : '-'} <i class="bi bi-search"></i></button></td>
       <td><span class="badge-soft ${pred.cls}">${pred.label}</span></td>
       <td>${ketHtml(ket)}</td>
       <td class="text-end text-nowrap">${(canC ? `<button class="btn btn-sm btn-outline-primary" onclick="openKinerjaModal(${a.id})" title="Nilai KPI"><i class="bi bi-star"></i></button> ` : '') + (!self && canE ? `<button class="btn btn-sm btn-outline-dark" onclick="openKetKinerja(${a.id})" title="Note khusus"><i class="bi bi-chat-left-text"></i></button>` : '') || '-'}</td>
@@ -6812,7 +6815,8 @@ function htmlPapanTerbaik(p){
   }
 
 // Nilai poin yang bisa diatur admin
-const getPoinNilai = () => ({ sakit:80, izin:70, alpa:0, bobot:60, ...DB.get('poinNilai', {}) });
+const getPoinNilai = () => ({ sakit:80, izin:70, alpa:0, bobot:60, metodeDept:'poin', ...DB.get('poinNilai', {}) });
+const pakaiPoin = () => getPoinNilai().metodeDept !== 'hadir';
 function isiCatatanPoin(){
   const el = document.getElementById('kinFormulaNote'); if (!el) return;
   const p = getPoinNilai();
@@ -6822,6 +6826,7 @@ function isiCatatanPoin(){
     Hadir/Dinas Luar 100 · Sakit ${p.sakit} · Izin ${p.izin} · Alpa ${p.alpa} · Scan tidak lengkap ${getPoinTidakLengkap()}.<br>
     Terlambat/pulang cepat: 100 dikurangi poin bertingkat (atur di Setting Shift), minimal potong 10, nilai terendah 50.<br>
     Cuti dan libur tidak dihitung. Gabungan: ${p.bobot}% absensi + ${100 - p.bobot}% KPI (KPI kosong = 85).<br>
+    <b>Departemen terbaik:</b> ${pakaiPoin() ? 'jumlah skor seluruh karyawan ÷ jumlah karyawan yang dinilai' : 'total hari hadir ÷ total hari yang dinilai'}.<br>
     Contoh: 4 hari Hadir + 1 hari Izin = (400 + ${p.izin}) ÷ 5 = ${((400 + p.izin) / 5).toLocaleString('id-ID')}.</div></details>
     ${canAccess('kinerja','e') ? '<button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="aturPoin()"><i class="bi bi-sliders me-1"></i> Atur Nilai Poin</button>' : ''}`;
 }
@@ -6831,7 +6836,7 @@ function aturPoin(){
   let m = document.getElementById('modalPoin');
   if (!m){ m = document.createElement('div'); m.className = 'modal fade'; m.id = 'modalPoin'; m.tabIndex = -1; document.body.appendChild(m); }
   const p = { ...getPoinNilai(), tdk:getPoinTidakLengkap() };
-  m.innerHTML = `<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Atur Nilai Poin</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">${KOLOM_POIN.map(([k,l]) => `<label class="form-label small fw-bold">${l}</label><input type="number" class="form-control mb-2" id="pn_${k}" min="0" max="${k === 'tdk' ? 49 : 100}" value="${p[k]}">`).join('')}</div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanPoinNilai()">Simpan</button></div></div></div>`;
+  m.innerHTML = `<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Atur Nilai Poin</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">${KOLOM_POIN.map(([k,l]) => `<label class="form-label small fw-bold">${l}</label><input type="number" class="form-control mb-2" id="pn_${k}" min="0" max="${k === 'tdk' ? 49 : 100}" value="${p[k]}">`).join('')}<label class="form-label small fw-bold">Metode Departemen Terbaik</label><select class="form-select" id="pn_metode"><option value="poin">Rata-rata poin per karyawan</option><option value="hadir" ${p.metodeDept === 'hadir' ? 'selected' : ''}>Persentase kehadiran</option></select></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanPoinNilai()">Simpan</button></div></div></div>`;
   bootstrap.Modal.getOrCreateInstance(m).show();
 }
 function simpanPoinNilai(){
@@ -6843,8 +6848,28 @@ function simpanPoinNilai(){
     v[k] = n;
   }
   const { tdk, ...nilai } = v;
+  nilai.metodeDept = document.getElementById('pn_metode').value;
   DB.set('poinNilai', nilai); DB.set('poinTidakLengkap', tdk); addLog('Atur Nilai Poin', JSON.stringify(v));
   bootstrap.Modal.getInstance(document.getElementById('modalPoin'))?.hide(); renderKinerja(); toast('Nilai poin disimpan.');
+}
+
+// Rincian absensi pembentuk skor (untuk cek komplain)
+let kinCtx = { mode:'bulan' };
+function bukaRincian(karId, mode, bulan){
+  if (kinerjaHanyaSaya() && String(karyawanSaya()?.id) !== String(karId)) return toast('⛔ Anda hanya dapat melihat absensi sendiri.');
+  const it = hitungSkorPeriode(mode, bulan).find(x => String(x.kar.id) === String(karId)); if (!it) return;
+  let m = document.getElementById('modalRincian');
+  if (!m){ m = document.createElement('div'); m.className = 'modal fade'; m.id = 'modalRincian'; m.tabIndex = -1; document.body.appendChild(m); }
+  const total = it.rincian.reduce((n, r) => n + r.p, 0), kurang = it.rincian.filter(r => r.p < 100).length;
+  const baris = [...it.rincian].sort((a, b) => String(b.tgl).localeCompare(String(a.tgl))).map(r => {
+    const ket = [r.telat > 0 ? `telat ${r.telat} mnt` : '', r.cepat > 0 ? `pulang cepat ${r.cepat} mnt` : ''].filter(Boolean).join(', ');
+    return `<div class="d-flex justify-content-between align-items-center border-bottom py-2 ${r.p < 100 ? 'baris-kurang' : 'baris-penuh'}">
+      <div><div class="fw-bold small">${String(r.tgl).split('-').reverse().join('/')}</div><div class="small text-muted">Masuk ${esc(r.masuk || '-')} · Pulang ${esc(r.pulang || '-')}</div><div class="small ${r.p < 100 ? 'text-danger' : 'text-success'}">${esc(r.st)}${ket ? ' · ' + ket : ''}</div></div>
+      <span class="badge ${r.p < 100 ? 'bg-danger' : 'bg-success'}">${r.p}</span></div>`; }).join('');
+  m.innerHTML = `<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h6 class="modal-title">Rincian Absensi<br>${esc(it.kar.nama)}</h6><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">
+    <div class="alert alert-info small py-2">${it.dinilai ? `${total} poin ÷ ${it.dinilai} hari = <b>${it.skorDisiplin}</b>` : 'Belum ada hari yang dinilai.'}<br>${kurang} hari di bawah 100. Cuti & libur tidak dihitung.</div>
+    <div class="form-check mb-1"><input class="form-check-input" type="checkbox" id="rcKurang" onchange="document.querySelectorAll('#modalRincian .baris-penuh').forEach(x => x.classList.toggle('d-none', this.checked))"><label class="form-check-label small" for="rcKurang">Tampilkan yang kurang saja</label></div>${baris}</div></div></div>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
 }
 
 // Papan admin ringkas: foto kecil, satu periode per tab
@@ -6856,12 +6881,12 @@ function tampilPapan(tab){
   const bulat = (isi, n) => `<div class="mx-auto position-relative" style="width:${n}px;height:${n}px"><div style="width:100%;height:100%;border-radius:50%;overflow:hidden;background:#fde68a;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;font-weight:800;color:#1e293b">${isi}</div>`;
   const orang = (it, i) => { const a = it.kar; return `<div class="col-4 text-center" style="min-width:0">
       ${bulat(a.foto ? `<img src="${a.foto}" alt="" style="width:100%;height:100%;object-fit:cover;object-position:center 16%">` : esc((a.nama || '?')[0]), 52)}<span style="position:absolute;right:-6px;bottom:-4px">${medali[i]}</span></div>
-      <div class="small fw-bold text-dark text-truncate mt-1" title="${esc(a.nama)}">${esc(a.nama)}</div><span class="badge bg-dark">${it.skorAkhir}</span></div>`; };
+      <div class="small fw-bold text-dark text-truncate mt-1" title="${esc(a.nama)}">${esc(a.nama)}</div><button type="button" class="badge bg-dark border-0" onclick="bukaRincian('${a.id}',['minggu','bulan','tahun'][papanTab],bulanKinerja())">${it.skorAkhir} <i class="bi bi-search"></i></button></div>`; };
   el.innerHTML = `<div class="rounded-4 border bg-white p-2">
     <div class="btn-group w-100 mb-1">${['Minggu Ini','Bulan','Tahun'].map((t, i) => `<button type="button" class="btn btn-sm ${i === tab ? 'btn-primary' : 'btn-outline-primary'}" onclick="tampilPapan(${i})">${t}</button>`).join('')}</div>
     <div class="text-center small text-muted mb-2">${esc(p.periode)}</div>
-    <div class="fw-bold small mb-1">🏢 DEPARTEMEN TERBAIK <span class="text-muted fw-normal">(% kehadiran)</span></div>
-    <div class="row g-1 mb-2">${p.dept.map((d, i) => `<div class="col-4"><div class="rounded-3 border text-center p-1 h-100" style="background:${p.bg}"><div>${medali[i]}</div><div class="small fw-bold text-dark text-truncate" title="${esc(d.dept)}">${esc(d.dept)}</div><span class="badge bg-success">${d.persen.toLocaleString('id-ID', { maximumFractionDigits:1 })}%</span></div></div>`).join('') || '<div class="col-12 small text-muted">Belum ada data.</div>'}</div>
+    <div class="fw-bold small mb-1">🏢 DEPARTEMEN TERBAIK <span class="text-muted fw-normal">(${pakaiPoin() ? 'rata-rata poin' : '% kehadiran'})</span></div>
+    <div class="row g-1 mb-2">${p.dept.map((d, i) => `<div class="col-4"><div class="rounded-3 border text-center p-1 h-100" style="background:${p.bg}"><div>${medali[i]}</div><div class="small fw-bold text-dark text-truncate" title="${esc(d.dept)}">${esc(d.dept)}</div><span class="badge bg-success">${d.teks}</span></div></div>`).join('') || '<div class="col-12 small text-muted">Belum ada data.</div>'}</div>
     <div class="fw-bold small mb-1">🏆 KARYAWAN TERBAIK <span class="text-muted fw-normal">(skor)</span></div>
     <div style="max-height:360px;overflow-y:auto;overflow-x:hidden">${p.groups.map(g => `<div class="border-top py-2"><div class="small fw-bold text-primary mb-1">${esc(g.dept)}</div><div class="row g-1">${g.items.map(orang).join('')}</div></div>`).join('') || '<div class="small text-muted">Belum ada data.</div>'}</div>
   </div>`;
@@ -6903,12 +6928,13 @@ function bulanKinerja(){
 function peringkatDept(mode, bulan){
   const m = new Map();
   hitungSkorPeriode(mode, bulan).filter(x => x.dinilai && x.kar.dept).forEach(x => {
-    const d = m.get(x.kar.dept) || { dept:x.kar.dept, hari:0, hadir:0, tepat:0, orang:0 };
-    d.hari += x.dinilai; d.hadir += x.dinilai - x.sakitIzin - x.alpa; d.tepat += x.hadirTepat; d.orang++;
+    const d = m.get(x.kar.dept) || { dept:x.kar.dept, hari:0, hadir:0, tepat:0, orang:0, poin:0 };
+    d.hari += x.dinilai; d.hadir += x.dinilai - x.sakitIzin - x.alpa; d.tepat += x.hadirTepat; d.orang++; d.poin += x.skorDisiplin;
     m.set(d.dept, d);
   });
-  return [...m.values()].map(d => ({ ...d, persen: d.hadir / d.hari * 100, persenTepat: d.tepat / d.hari * 100 }))
-    .sort((a, b) => b.persen - a.persen || b.persenTepat - a.persenTepat || a.dept.localeCompare(b.dept)).slice(0, 3);
+  return [...m.values()].map(d => ({ ...d, persen: d.hadir / d.hari * 100, persenTepat: d.tepat / d.hari * 100, rata: d.poin / d.orang }))
+    .map(d => ({ ...d, nilai: pakaiPoin() ? d.rata : d.persen, teks: (pakaiPoin() ? 'Poin ' : 'Hadir ') + (pakaiPoin() ? d.rata : d.persen).toLocaleString('id-ID', { maximumFractionDigits:1 }) + (pakaiPoin() ? '' : '%') }))
+    .sort((a, b) => b.nilai - a.nilai || b.persenTepat - a.persenTepat || a.dept.localeCompare(b.dept)).slice(0, 3);
 }
 let bdData = [];
 function tampilDept(tab){
@@ -6917,7 +6943,7 @@ function tampilDept(tab){
       <div class="bp-ava">${i ? '' : '<span class="bp-mahkota">👑</span>'}<i class="bi bi-building"></i></div>
       <div class="bp-nama">${esc(d.dept)}</div>
       <div class="bp-jab">${d.orang} karyawan · tepat ${angka(d.persenTepat)}%</div>
-      <div class="bp-kaki"><b>${i + 1}</b><small>Hadir ${angka(d.persen)}%</small></div>
+      <div class="bp-kaki"><b>${i + 1}</b><small>${d.teks}</small></div>
     </div>`).join('');
   document.getElementById('bestKaryawanCards').innerHTML = `
     <div class="bp-tabs">${bdData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilDept(${i})">${x.label}</button>`).join('')}</div>
@@ -6936,7 +6962,7 @@ function openBestDeptPopup(manual){
   if (awal < 0 && !manual) return openBestKaryawanPopup(false);
   const el = document.getElementById('modalBestKaryawan');
   document.getElementById('bestPopupJudul').textContent = 'DEPARTEMEN TERBAIK';
-  document.getElementById('bestPopupSubtitle').textContent = 'Apresiasi tingkat kehadiran terbaik';
+  document.getElementById('bestPopupSubtitle').textContent = pakaiPoin() ? 'Apresiasi rata-rata poin tertinggi' : 'Apresiasi tingkat kehadiran terbaik';
   document.getElementById('chkDontShowBestToday').checked = localStorage.getItem(APP_PREFIX + 'mute_best_popup') === todayStr();
   tampilDept(Math.max(0, awal));
   // saat login: setelah ditutup, lanjut ke Karyawan Terbaik
