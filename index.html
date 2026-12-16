@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.17.0';
+const APP_VER = '2.18.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -2492,6 +2492,12 @@ function seedDatabase(){
     }
     if (uAdded) DB.set('users', users);
   }
+  // Akun petugas Klinik bawaan agar unit Klinik dapat langsung login.
+  // Admin dapat mengganti username/password melalui menu Setting User.
+  if (!users.some(u => u.role === 'Klinik' && u.active)) {
+    users.push({ id: uid(), username:'klinik', password:'password123', nama:'Petugas Klinik', role:'Klinik', type:'admin', active:1, lastLogin:null });
+    DB.set('users', users);
+  }
   if (DB.get('karyawan', null) === null){
     DB.set('karyawan', [
       { id:1001, nip:'2460-0001', nik:'3204011505920001', nama:'Budi Santoso', jk:'L', tempatLahir:'Bandung', tglLahir:'1992-05-15', agama:'Islam', statusNikah:'Menikah', golDarah:'O', pendidikan:'D4/S1', dept:'Engineering', bagian:'Maintenance Mesin', jabatan:'Kepala Bagian', statusKar:'Tetap (PKWTT)', tglMasuk:'2018-03-01', tglAkhirKontrak:'', status:'aktif', hp:'081234567890', email:'budi@perusahaan.co.id', alamat:'Jl. Raya Ciparay No. 10, Bandung', domisili:'Jl. Raya Ciparay No. 10, Bandung', daruratNama:'Siti Aminah', daruratHp:'081299887766', bank:'BSI', rek:'7123456789', npwp:'12.345.678.9-405.000', bpjsTk:'1800123456', bpjsKes:'0001234567890', waris:'Siti Aminah', warisHub:'Istri', warisHp:'081299887766', foto:'', cutiBasis:'tgl_masuk', cutiTglMgmt:'', cutiKuota:12, cutiCatatan:'' }
@@ -4140,7 +4146,7 @@ function simpanSettingShift(){
 const kesKlinik = () => !!currentUser && currentUser.role === 'Klinik';
 const kesBolehEdit = a => kesKlinik() && canAccess('kesehatan', a);
 // Akses baca tab verifikasi: tenaga kesehatan dan administrator HRIS. Tindakan verifikasi tetap khusus Klinik.
-const kesBolehLihatVerifikasi = () => !!currentUser && ['Super Admin','Admin HRD','Klinik'].includes(currentUser.role) && canAccess('kesehatan','v');
+const kesBolehLihatVerifikasi = () => !!currentUser && (currentUser.role === 'Super Admin' || currentUser.role === 'Admin HRD' || (currentUser.role === 'Klinik' && canAccess('kesehatan','v')));
 const kesV = id => (document.getElementById(id) || {}).value || '';
 const kesAktif = k => k.status !== 'nonaktif';
 const kesPad = n => String(n).padStart(2, '0');
@@ -4474,7 +4480,7 @@ function initKesehatan(){
   const kl = kesKlinik(), canC = kesBolehEdit('c');
   document.getElementById('kesInfoAkses').innerHTML = kl
     ? '<b>Mode Klinik:</b> Anda dapat melihat data kesehatan karyawan dan melakukan verifikasi pemeriksaan.'
-    : (kesBolehLihatVerifikasi() ? '<b>Mode Administrator:</b> Anda dapat melihat daftar data pemeriksaan kesehatan yang diinput karyawan pada tab Sudah Diverifikasi. Proses pengesahan tetap dilakukan oleh tenaga kesehatan Klinik.' : '<b>Mode terbatas:</b> hanya rekap SDL/SDP (jenis surat, tanggal, jumlah hari) dan status pengisian cek berkala.');
+    : (kesBolehLihatVerifikasi() ? '<b>Mode Administrator:</b> Anda dapat melihat seluruh data cek kesehatan pada tab Sudah Diverifikasi. Proses pengesahan hanya dapat dilakukan oleh akun tenaga kesehatan Klinik.' : '<b>Mode terbatas:</b> hanya rekap SDL/SDP (jenis surat, tanggal, jumlah hari) dan status pengisian cek berkala.');
   document.getElementById('kesAksi').innerHTML = canC
     ? `<button class="btn btn-sm btn-primary-c fw-bold" onclick="kesFormSurat()"><i class="bi bi-plus-circle me-1"></i> Input SDL / SDP</button>
        <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('kesFile').click()"><i class="bi bi-file-earmark-excel me-1"></i> Import Migrasi</button>
@@ -4526,21 +4532,24 @@ function kesRenderCek(){
 function kesRenderVerifikasi(){
   if (!kesBolehLihatVerifikasi()) return;
   const bolehVerifikasi = kesBolehEdit('e');
-  const km = kesKarMap(), status = kesV('kesVerifStatus'), q = kesV('kesVerifCari').toLowerCase();
-  const list = DB.get('kes_cek', []).filter(c => c.sumber !== 'klinik' && (c.sumber === 'mandiri' || !c.sumber || c.verifStatus))
-    .filter(c => (c.verifStatus || 'pending') === (status || (c.verifStatus || 'pending')) || !status)
-    .filter(c => { const k = km.get(String(c.karId)) || {}; return !q || (String(k.nama||'')+' '+String(k.nip||'')).toLowerCase().includes(q); })
-    .sort((a,b) => String(b.at||b.tgl).localeCompare(String(a.at||a.tgl)));
+  const km = kesKarMap(), kars = DB.get('karyawan', []), status = kesV('kesVerifStatus'), q = kesV('kesVerifCari').toLowerCase();
+  // Tampilkan semua catatan cek berkala agar data lama/mandiri tetap terlihat di Admin dan Klinik.
+  // Relasi utama memakai karId; NIK dipakai sebagai fallback untuk data dari versi sebelumnya.
+  const cariKaryawan = c => km.get(String(c.karId)) || kars.find(k => c.nik && String(k.nik||'').replace(/\D/g,'') === String(c.nik).replace(/\D/g,'')) || {};
+  const list = DB.get('kes_cek', []).filter(c => c && (c.karId || c.nik))
+    .filter(c => !status || (c.verifStatus || 'pending') === status)
+    .filter(c => { const k = cariKaryawan(c); return !q || (String(k.nama||'')+' '+String(k.nip||'')+' '+String(c.nik||'')).toLowerCase().includes(q); })
+    .sort((a,b) => String(b.at||b.tgl||'').localeCompare(String(a.at||a.tgl||'')));
   const n = st => list.filter(c => (c.verifStatus || 'pending') === st).length;
   document.getElementById('kesVerifCards').innerHTML =
     kesKartu('bi-hourglass-split','Menunggu',n('pending'))+
     kesKartu('bi-shield-check','Terverifikasi',n('verified'))+
     kesKartu('bi-exclamation-circle','Perlu Perbaikan',n('revision'));
-  document.getElementById('kesVerifTable').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal Input</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Periode</th><th>Data Pemeriksaan</th><th>Status</th><th>Verifikator / Catatan</th><th>Aksi</th></tr></thead><tbody>${list.map(c=>{
-    const k=km.get(String(c.karId))||{}, st=c.verifStatus||'pending';
+  document.getElementById('kesVerifTable').innerHTML = `<div class="table-responsive"><table class="table"><thead><tr><th>Tanggal Input</th><th>NIP</th><th>Nama</th><th>Departemen</th><th>Periode</th><th>Data Pemeriksaan</th><th>Diinput Oleh</th><th>Status</th><th>Verifikator / Catatan</th><th>Aksi</th></tr></thead><tbody>${list.map(c=>{
+    const k=cariKaryawan(c), st=c.verifStatus||'pending';
     const badge=st==='verified'?'<span class="badge-soft active">Terverifikasi</span>':st==='revision'?'<span class="badge-soft rej">Perlu Perbaikan</span>':'<span class="badge-soft pending">Menunggu Verifikasi</span>';
-    return `<tr><td>${tglID(c.at||c.tgl)}</td><td>${esc(k.nip||'-')}</td><td>${esc(k.nama||'-')}</td><td>${esc(k.dept||'-')}</td><td>${esc(kesPeriodeLabel(c.periode||kesPeriode(c.tgl)))}</td><td class="small">TB ${esc(c.tb??'-')} cm · BB ${esc(c.bb??'-')} kg · IMT ${esc(kesImt(c)??'-')}<br>Tensi ${esc(kesTensi(c))} · GDP ${esc(c.gdp??'-')} · Kolesterol ${esc(c.kol??'-')}<br>Lingkar perut ${esc(c.lp??'-')} · SpO₂ ${esc(c.sat??'-')} · Gol. darah ${esc(c.golDarah||'-')}</td><td>${badge}</td><td><b>${esc(c.verifBy||'-')}</b><div class="small text-muted">${esc(c.verifCatatan||'-')}</div></td><td class="text-nowrap">${bolehVerifikasi ? `${st!=='verified'?`<button class="btn btn-sm btn-success" onclick="kesSetVerifikasi('${esc(c.id)}','verified')"><i class="bi bi-check-lg"></i> Verifikasi</button> `:''}<button class="btn btn-sm btn-outline-warning" onclick="kesSetVerifikasi('${esc(c.id)}','revision')">Perlu Perbaikan</button>` : '<span class="small text-muted">Hanya lihat</span>'}</td></tr>`;
-  }).join('')||'<tr><td colspan="9" class="text-center text-muted">Belum ada data kesehatan karyawan yang perlu ditampilkan.</td></tr>'}</tbody></table></div>`;
+    return `<tr><td>${tglID(c.at||c.tgl)}</td><td>${esc(k.nip||'-')}</td><td>${esc(k.nama||'-')}</td><td>${esc(k.dept||'-')}</td><td>${esc(kesPeriodeLabel(c.periode||kesPeriode(c.tgl)))}</td><td class="small">TB ${esc(c.tb??'-')} cm · BB ${esc(c.bb??'-')} kg · IMT ${esc(kesImt(c)??'-')}<br>Tensi ${esc(kesTensi(c))} · GDP ${esc(c.gdp??'-')} · Kolesterol ${esc(c.kol??'-')}<br>Lingkar perut ${esc(c.lp??'-')} · SpO₂ ${esc(c.sat??'-')} · Gol. darah ${esc(c.golDarah||'-')}</td><td>${esc(c.by|| (c.sumber==='klinik'?'Petugas Klinik':'Karyawan'))}</td><td>${badge}</td><td><b>${esc(c.verifBy||'-')}</b><div class="small text-muted">${esc(c.verifCatatan||'-')}</div></td><td class="text-nowrap">${bolehVerifikasi ? `${st!=='verified'?`<button class="btn btn-sm btn-success" onclick="kesSetVerifikasi('${esc(c.id)}','verified')"><i class="bi bi-check-lg"></i> Verifikasi</button> `:''}<button class="btn btn-sm btn-outline-warning" onclick="kesSetVerifikasi('${esc(c.id)}','revision')">Perlu Perbaikan</button>` : '<span class="small text-muted">Hanya lihat</span>'}</td></tr>`;
+  }).join('')||'<tr><td colspan="10" class="text-center text-muted">Belum ada data pemeriksaan kesehatan. Pastikan karyawan sudah menyimpan formulir cek berkala.</td></tr>'}</tbody></table></div>`;
 }
 function kesSetVerifikasi(id, status){
   if (!kesBolehEdit('e')) return toast('⛔ Hanya tenaga kesehatan Klinik yang dapat memverifikasi.');
