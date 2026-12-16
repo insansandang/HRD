@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.25.0';
+const APP_VER = '2.26.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -917,7 +917,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-primary fw-bold" onclick="openModalGantiPass()"><i class="bi bi-key-fill me-1"></i> Ganti Password</button>
             <button class="btn btn-sm btn-outline-success fw-bold" id="btnEditProfilSaya" onclick="profilFormEdit()" style="display:none"><i class="bi bi-pencil-square me-1"></i> Edit Profil</button>
-            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Terbaik Minggu Ini</button>
+            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestDeptPopup(true)"><i class="bi bi-building me-1"></i> Departemen Terbaik</button>
+            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Terbaik</button>
             <button class="btn btn-sm btn-outline-primary" onclick="cetakKartu(currentUser.karyawanId)"><i class="bi bi-person-vcard me-1"></i> Cetak ID Card</button>
             <button class="btn btn-sm btn-primary-c" onclick="cetakProfil(currentUser.karyawanId)"><i class="bi bi-printer me-1"></i> Cetak Profil</button>
             <button class="btn btn-sm btn-outline-success" onclick="kirimProfil(currentUser.karyawanId)"><i class="bi bi-send me-1"></i> Kirim Profil</button>
@@ -1060,7 +1061,8 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <h6><i class="bi bi-award-fill text-warning me-1"></i> Dasbor Evaluasi &amp; Skor Kinerja Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-dark" id="btnKinSetKet" style="display:none" onclick="openKetKinerja()"><i class="bi bi-chat-square-text me-1"></i> Setting Keterangan</button>
-            <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Terbaik Minggu Ini</button>
+            <button class="btn btn-sm btn-warning fw-bold" onclick="openBestDeptPopup(true)"><i class="bi bi-building me-1"></i> Departemen Terbaik</button>
+            <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Terbaik</button>
             <button class="btn btn-sm btn-outline-primary" id="btnKinExport" onclick="exportKinerjaXLS()"><i class="bi bi-file-excel me-1"></i> Export Kinerja</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKinerjaModal()"><i class="bi bi-plus-lg me-1"></i> Input Penilaian KPI</button>
           </div>
@@ -2281,7 +2283,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
   <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
       <div class="modal-header py-2" style="background:linear-gradient(135deg,#1e3a5f,#0f172a)">
-        <h6 class="modal-title text-white"><i class="bi bi-trophy-fill text-warning me-1"></i> Terbaik Minggu Ini</h6>
+        <h6 class="modal-title text-white"><i class="bi bi-trophy-fill text-warning me-1"></i> <span id="bestPopupJudul">KARYAWAN TERBAIK</span></h6>
         <button class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body p-2">
@@ -3027,7 +3029,7 @@ function popupAwalLogin(){
   const pendingCnt = getPendingApprovalsForUser(currentUser).length;
   const isKar = currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role);
   if (pendingCnt > 0) toast(`🔔 Halo <b>${esc(currentUser.nama)}</b>, ada <b>${pendingCnt} pengajuan cuti</b> menunggu persetujuan Anda.`);
-  if (isKar) setTimeout(() => bukaPopupPengumuman(pendingCnt > 0 ? null : () => openBestKaryawanPopup(false)), 450);
+  if (isKar) setTimeout(() => bukaPopupPengumuman(pendingCnt > 0 ? null : () => openBestDeptPopup(false)), 450);
 }
 
 function logoutTanpaKonfirmasi(){
@@ -6466,7 +6468,7 @@ function hitungSkorPeriode(mode, bulan){
     const skorAkhir = !adaData ? 0 : basis === 'absensi' ? skorDisiplin
       : Math.round(((skorDisiplin * 0.6) + (nilaiKpi * 0.4)) * 10) / 10;
 
-    return { kar: a, basis, adaData, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti, tdkLengkap,
+    return { kar: a, basis, adaData, dinilai, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti, tdkLengkap,
       skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
       catatanTerakhir, jumlahPenilaian: kpis.length };
   }).sort((x, y) => (y.adaData - x.adaData) || (y.skorAkhir - x.skorAkhir) || (y.hadirTepat - x.hadirTepat)
@@ -6845,6 +6847,51 @@ function bulanKinerja(){
   return document.getElementById('kinBulan')?.value || DB.get('absensi', []).map(x => String(x.tgl || '').slice(0, 7))
     .filter(x => x && x <= kini).sort().pop() || kini;
 }
+// Departemen terbaik = persentase kehadiran tertinggi (libur & cuti tidak dihitung)
+function peringkatDept(mode, bulan){
+  const m = new Map();
+  hitungSkorPeriode(mode, bulan).filter(x => x.dinilai && x.kar.dept).forEach(x => {
+    const d = m.get(x.kar.dept) || { dept:x.kar.dept, hari:0, hadir:0, tepat:0, orang:0 };
+    d.hari += x.dinilai; d.hadir += x.dinilai - x.sakitIzin - x.alpa; d.tepat += x.hadirTepat; d.orang++;
+    m.set(d.dept, d);
+  });
+  return [...m.values()].map(d => ({ ...d, persen: d.hadir / d.hari * 100, persenTepat: d.tepat / d.hari * 100 }))
+    .sort((a, b) => b.persen - a.persen || b.persenTepat - a.persenTepat || a.dept.localeCompare(b.dept)).slice(0, 3);
+}
+let bdData = [];
+function tampilDept(tab){
+  const p = bdData[tab], angka = n => n.toLocaleString('id-ID', { maximumFractionDigits:1 });
+  const kolom = p.items.map((d, i) => `<div class="bp-col bp-r${i + 1}" style="animation-delay:${[.5,.25,0][i]}s">
+      <div class="bp-ava">${i ? '' : '<span class="bp-mahkota">👑</span>'}<i class="bi bi-building"></i></div>
+      <div class="bp-nama">${esc(d.dept)}</div>
+      <div class="bp-jab">${d.orang} karyawan · tepat ${angka(d.persenTepat)}%</div>
+      <div class="bp-kaki"><b>${i + 1}</b><small>Hadir ${angka(d.persen)}%</small></div>
+    </div>`).join('');
+  document.getElementById('bestKaryawanCards').innerHTML = `
+    <div class="bp-tabs">${bdData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilDept(${i})">${x.label}</button>`).join('')}</div>
+    <div class="bp-stage">${kolom ? `<div class="bp-podium">${kolom}</div>` : '<div class="text-center text-white-50 small" style="padding-top:80px">Belum ada data absensi.</div>'}</div>
+    <div class="text-center small text-muted mt-1">${esc(p.periode)}</div>`;
+}
+function openBestDeptPopup(manual){
+  if (!manual && localStorage.getItem(APP_PREFIX + 'mute_best_popup') === todayStr()) return;
+  const bulan = bulanKinerja(), [thn, bln] = bulan.split('-').map(Number);
+  bdData = [
+    { label:'Minggu Ini', accent:'#0284c7', periode:labelMingguIni(), items:peringkatDept('minggu') },
+    { label:'Bulan', accent:'#d97706', periode:`${BULAN[bln - 1]} ${thn}`, items:peringkatDept('bulan', bulan) },
+    { label:'Tahun', accent:'#059669', periode:`Tahun ${thn}`, items:peringkatDept('tahun', bulan) }
+  ];
+  const awal = bdData.findIndex(p => p.items.length);
+  if (awal < 0 && !manual) return openBestKaryawanPopup(false);
+  const el = document.getElementById('modalBestKaryawan');
+  el.classList.toggle('admin-compact', !!currentUser && ['Super Admin','Admin HRD'].includes(currentUser.role));
+  document.getElementById('bestPopupJudul').textContent = 'DEPARTEMEN TERBAIK';
+  document.getElementById('bestPopupSubtitle').textContent = 'Apresiasi tingkat kehadiran terbaik';
+  document.getElementById('chkDontShowBestToday').checked = localStorage.getItem(APP_PREFIX + 'mute_best_popup') === todayStr();
+  tampilDept(Math.max(0, awal));
+  // saat login: setelah ditutup, lanjut ke Karyawan Terbaik
+  if (!manual) el.addEventListener('hidden.bs.modal', () => openBestKaryawanPopup(false), { once:true });
+  bootstrap.Modal.getOrCreateInstance(el).show();
+}
 function openBestKaryawanPopup(manual){
   const kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
   if (!kars.length) return;
@@ -6861,6 +6908,7 @@ function openBestKaryawanPopup(manual){
   const bulan = bulanKinerja(), [thn, bln] = bulan.split('-').map(Number);
   const bulanNama = `${BULAN[bln - 1]} ${thn}`;
   const tahunNama = `Tahun ${thn}`;
+  document.getElementById('bestPopupJudul').textContent = 'KARYAWAN TERBAIK';
   document.getElementById('bestPopupSubtitle').textContent = 'Penghargaan kedisiplinan & kinerja';
 
   const selfView = kinerjaHanyaSaya();
