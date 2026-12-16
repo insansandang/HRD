@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.23.0';
+const APP_VER = '2.24.0';
 
 const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
@@ -1022,6 +1022,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportModal()"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportKaryawanXLS()"><i class="bi bi-file-excel"></i> Export Excel</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKaryawanModal()"><i class="bi bi-plus-lg"></i> Tambah Karyawan</button>
+            <button class="btn btn-sm btn-outline-primary" id="btnProfilKolom" onclick="profilAturKolom()"><i class="bi bi-ui-checks me-1"></i> Atur Data yang Boleh Diedit</button>
             <button class="btn btn-sm btn-outline-warning" id="btnProfilIzinMassal" onclick="profilOtorisasiMassal(true)"><i class="bi bi-shield-check"></i> Izinkan Edit Profil Massal</button>
             <button class="btn btn-sm btn-outline-secondary" id="btnProfilCabutMassal" onclick="profilOtorisasiMassal(false)"><i class="bi bi-shield-x"></i> Cabut Izin Massal</button>
           </div>
@@ -3438,7 +3439,7 @@ function getFilteredKaryawan(){
 }
 
 function renderKaryawan(){
-  ['btnProfilIzinMassal','btnProfilCabutMassal'].forEach(id=>{const b=document.getElementById(id);if(b)b.style.display=profilIsAdmin()?'':'none';});
+  ['btnProfilKolom','btnProfilIzinMassal','btnProfilCabutMassal'].forEach(id=>{const b=document.getElementById(id);if(b)b.style.display=profilIsAdmin()?'':'none';});
   fillDropdownMaster();
   const all = DB.get('karyawan', []), list = getFilteredKaryawan();
   document.getElementById('karCount').textContent = `Menampilkan ${list.length} dari ${all.length} karyawan`;
@@ -3656,7 +3657,23 @@ function renderProfilSaya(){
 }
 
 // Otorisasi edit profil mandiri dikendalikan Admin pada detail karyawan.
-const PROFIL_SELF_FIELDS = ['hp','email','alamat','domisili','kodePos','daruratNama','daruratHp','pendidikan','statusNikah','golDarah'];
+const PROFIL_KOLOM = [['hp','No. HP / WhatsApp','text'],['email','Email','email'],['alamat','Alamat KTP','textarea'],['domisili','Alamat Domisili','textarea'],['kodePos','Kode Pos','text'],['daruratNama','Nama Kontak Darurat','text'],['daruratHp','No. HP Kontak Darurat','text'],['pendidikan','Pendidikan Terakhir','text'],['statusNikah','Status Pernikahan','text'],['golDarah','Golongan Darah','text'],['tempatLahir','Tempat Lahir','text'],['tglLahir','Tanggal Lahir','date'],['agama','Agama','text'],['waris','Nama Ahli Waris','text'],['warisHub','Hubungan Ahli Waris','text'],['warisHp','No. HP Ahli Waris','text']];
+const PROFIL_KOLOM_AWAL = PROFIL_KOLOM.slice(0,10).map(f=>f[0]);
+function profilKolomAktif(){ const izin=DB.get('profilKolom',PROFIL_KOLOM_AWAL); return PROFIL_KOLOM.filter(f=>izin.includes(f[0])); }
+function profilAturKolom(){
+  if(!profilIsAdmin()) return toast('⛔ Hanya Admin yang dapat mengatur.');
+  let m=document.getElementById('modalKolomProfil');
+  if(!m){ m=document.createElement('div'); m.className='modal fade'; m.id='modalKolomProfil'; m.tabIndex=-1; document.body.appendChild(m); }
+  const izin=profilKolomAktif().map(f=>f[0]);
+  m.innerHTML=`<div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">Data yang Boleh Diedit Karyawan</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body">${PROFIL_KOLOM.map(([k,l])=>`<div class="form-check mb-2"><input class="form-check-input kolom-profil" type="checkbox" id="kp_${k}" value="${k}" ${izin.includes(k)?'checked':''}><label class="form-check-label" for="kp_${k}">${l}</label></div>`).join('')}</div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="profilSimpanKolom()">Simpan</button></div></div></div>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function profilSimpanKolom(){
+  if(!profilIsAdmin()) return;
+  const pilih=[...document.querySelectorAll('.kolom-profil:checked')].map(c=>c.value);
+  DB.set('profilKolom',pilih); addLog('Atur Kolom Edit Profil',`${pilih.length} kolom diizinkan`);
+  bootstrap.Modal.getInstance(document.getElementById('modalKolomProfil'))?.hide(); toast('Pengaturan kolom disimpan.');
+}
 function profilIsAdmin(){ return !!currentUser && (currentUser.role === 'Super Admin' || (['Admin HRD'].includes(currentUser.role) && canAccess('karyawan','e'))); }
 function profilToggleOtorisasi(id){
   if (!profilIsAdmin()) return toast('⛔ Hanya Admin yang dapat memberikan otorisasi.');
@@ -3683,14 +3700,15 @@ function profilFormEdit(){
   const a=karyawanSaya();
   if (a && String(currentUser.karyawanId) !== String(a.id)) currentUser.karyawanId = a.id;
   if(!a || !a.profilSelfEdit) return toast('⛔ Admin belum memberikan izin edit profil.');
-  const fields=[['hp','No. HP / WhatsApp','text'],['email','Email','email'],['alamat','Alamat KTP','textarea'],['domisili','Alamat Domisili','textarea'],['kodePos','Kode Pos','text'],['daruratNama','Nama Kontak Darurat','text'],['daruratHp','No. HP Kontak Darurat','text'],['pendidikan','Pendidikan Terakhir','text'],['statusNikah','Status Pernikahan','text'],['golDarah','Golongan Darah','text']];
+  const fields=profilKolomAktif();
+  if(!fields.length) return toast('Belum ada data yang diizinkan Admin untuk diedit.');
   document.getElementById('modalEditProfilBody').innerHTML=fields.map(([k,l,t])=>`<div class="mb-2"><label class="form-label small fw-bold">${l}</label>${t==='textarea'?`<textarea class="form-control" id="pe_${k}" rows="2">${esc(a[k]||'')}</textarea>`:`<input class="form-control" type="${t}" id="pe_${k}" value="${esc(a[k]||'')}">`}</div>`).join('');
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalEditProfil')).show();
 }
 function profilSimpanEdit(){
   const list=DB.get('karyawan',[]), linked=karyawanSaya(), a=linked && list.find(x=>String(x.id)===String(linked.id));
   if(!a || !a.profilSelfEdit) return toast('⛔ Izin edit profil tidak aktif.');
-  PROFIL_SELF_FIELDS.forEach(k=>{const el=document.getElementById('pe_'+k);if(el)a[k]=el.value.trim();});
+  profilKolomAktif().forEach(([k])=>{const el=document.getElementById('pe_'+k);if(el)a[k]=el.value.trim();});
   DB.set('karyawan',list); addLog('Edit Profil Mandiri',`${a.nama} (${a.nip})`);
   bootstrap.Modal.getInstance(document.getElementById('modalEditProfil'))?.hide(); renderProfilSaya(); toast('Profil berhasil diperbarui.');
 }
@@ -3869,7 +3887,6 @@ function cetakProfil(id){
   const a = DB.get('karyawan', []).find(x => String(x.id) === String(id)); if (!a) return;
   const w = window.open('', '_blank');
   w.document.write(`<html><head><title>Profil - ${esc(a.nama)}</title><link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet"><style>body{padding:20px;font-family:sans-serif}.emp-hero{background:#22394F!important;color:#fff!important;padding:18px;border-radius:12px;display:flex;gap:14px;-webkit-print-color-adjust:exact}.emp-hero .ph{width:70px;height:70px;border-radius:12px;overflow:hidden}.emp-hero img{width:100%;height:100%;object-fit:cover}.emp-quick{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #ddd;margin:12px 0;text-align:center;padding:8px}.info-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.info-box{border:1px solid #ddd;border-radius:8px;overflow:hidden}.info-box h6{background:#f1f5f9!important;padding:6px 10px;margin:0;font-size:12px;font-weight:700;-webkit-print-color-adjust:exact}.info-row{display:flex;padding:5px 10px;border-top:1px solid #eee;font-size:12px}.info-row .k{width:45%;color:#555}</style></head><body>${buildProfilHTML(a)}<script>window.onload=()=>setTimeout(()=>window.print(),400)<\/script>
-<div class="modal fade" id="modalEditProfil" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-gear me-2"></i>Edit Profil Saya</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" id="modalEditProfilBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="profilSimpanEdit()"><i class="bi bi-save me-1"></i>Simpan Perubahan</button></div></div></div></div>
 </body></html>`);
   w.document.close();
 }
@@ -7847,5 +7864,6 @@ window.printSlipGaji = function(){
   document.addEventListener('click', e => { if (e.target.closest('.nav-link-c')) setTimeout(segarkan, 100); });
 })();
 </script>
+<div class="modal fade" id="modalEditProfil" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-gear me-2"></i>Edit Profil Saya</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" id="modalEditProfilBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="profilSimpanEdit()"><i class="bi bi-save me-1"></i>Simpan Perubahan</button></div></div></div></div>
 </body>
 </html>
