@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.29.0';
+const APP_VER = '2.30.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -606,6 +606,18 @@ body{background:linear-gradient(160deg,var(--t-lt1),var(--bg)) fixed}
 .nav-grup summary i{transition:transform .2s}
 .nav-grup[open] summary i{transform:rotate(180deg)}
 .nav-grup:not([open]):has(.badge:not(.d-none)) summary{box-shadow:inset 4px 0 0 #ffc83d}
+
+#kinAdminDashboard .stat-card{min-height:100px}
+#kinAdminDashboard .progress{background:#e8edf7;border-radius:99px;overflow:hidden}
+#kinAdminDashboard .table td{vertical-align:middle}
+#kinEmployeeDashboard .display-6{color:#263b80;line-height:1}
+#kinEmployeeDashboard .progress-bar{background:linear-gradient(90deg,#20b8a5,#3478f6)}
+@media(max-width:575px){
+  #kinAdminDashboard .panel-body{padding:12px}
+  #kinAdminDashboard .table{min-width:620px}
+  #kinEmployeeDashboard .display-6{font-size:2rem}
+}
+
 </style>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js"></script>
 <script defer src="https://cdn.jsdelivr.net/npm/lenis@1.1.14/dist/lenis.min.js"></script>
@@ -1074,15 +1086,37 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <div class="col-6 col-md-3"><input type="month" class="form-control" id="kinBulan" onchange="renderKinerja()" aria-label="Bulan penilaian"></div>
             <div class="col-6 col-md-3"><select class="form-select" id="kinPeriodeMode" onchange="renderKinerja()">
               <option value="bulan">Periode: Bulanan</option>
+              <option value="semester" selected>Periode: Semester</option>
               <option value="tahun">Periode: Tahunan</option>
               <option value="hari">Periode: Hari Ini</option>
             </select></div>
             <div class="col-6 col-md-3" id="kinColDept"><select class="form-select" id="kinDept" onchange="renderKinerja()"><option value="">Semua Departemen</option></select></div>
             <div class="col-md-3"><select class="form-select" id="kinBasis" onchange="renderKinerja()" aria-label="Dasar penilaian">
               <option value="absensi">Dasar: Absensi saja</option>
-              <option value="gabungan">Dasar: 60% Absensi + 40% KPI</option>
+              <option value="gabungan" selected>Dasar: 60% Absensi + 40% KPI</option>
             </select></div>
+            <div class="col-md-3" id="kinColKaryawan"><select class="form-select" id="kinEmpSelect" onchange="renderKinerja()"><option value="">Semua Karyawan</option></select></div>
             <div class="col-12"><div class="small text-muted" id="kinFormulaNote"></div></div>
+          </div>
+          <div id="kinAdminDashboard" class="mb-3">
+            <div class="panel mb-3">
+              <div class="panel-head"><h6><i class="bi bi-buildings me-1"></i> Dashboard Pencapaian Semua Departemen</h6><span class="small text-muted" id="kinDeptPeriodLabel">Periode KPI</span></div>
+              <div class="panel-body">
+                <div class="row g-3 mb-3" id="kinDeptCards"></div>
+                <div class="table-responsive">
+                  <table class="table table-sm">
+                    <thead><tr><th>Departemen</th><th class="text-center">Karyawan Dinilai</th><th class="text-center">Rata-rata KPI</th><th class="text-center">Target ≥ 80</th><th class="text-center">Perlu Pembinaan</th><th>Progress</th></tr></thead>
+                    <tbody id="tblKinDeptSummary"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+            <div class="panel mb-3">
+              <div class="panel-head"><h6><i class="bi bi-person-vcard me-1"></i> Dashboard Pencapaian Tiap Karyawan</h6><span class="small text-muted">Pilih karyawan untuk melihat rincian</span></div>
+              <div class="panel-body">
+                <div id="kinEmployeeDashboard"><div class="text-muted small">Pilih karyawan pada filter di atas atau klik nama karyawan pada tabel.</div></div>
+              </div>
+            </div>
           </div>
           <div class="row g-3 mb-3">
             <div class="col-lg-8" id="kinColTabel">
@@ -2231,10 +2265,13 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <div class="col-6"><label class="form-label">Tanggal Penilaian *</label><input type="date" class="form-control" id="kpiTgl"></div>
           <div class="col-6"><label class="form-label">Nilai KPI / Target (0–100) *</label><input type="number" class="form-control" id="kpiNilai" min="0" max="100" value="90"></div>
         </div>
+        <div class="alert alert-info py-2 small mb-3"><b>Bobot KPI:</b> Produktivitas 30% · Kualitas 25% · Disiplin 15% · Sikap/Kerja Sama 15% · K3 &amp; SOP 15%. Nilai akhir dihitung otomatis.</div>
         <div class="row g-2 mb-3">
-          <div class="col-4"><label class="form-label">Kualitas Kerja</label><input type="number" class="form-control" id="kpiKualitas" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-4"><label class="form-label">Produktivitas</label><input type="number" class="form-control" id="kpiProd" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-4"><label class="form-label">Kerjasama &amp; Sikap</label><input type="number" class="form-control" id="kpiSikap" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
+          <div class="col-6"><label class="form-label">Produktivitas (30%)</label><input type="number" class="form-control" id="kpiProd" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
+          <div class="col-6"><label class="form-label">Kualitas Kerja (25%)</label><input type="number" class="form-control" id="kpiKualitas" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
+          <div class="col-4"><label class="form-label">Disiplin (15%)</label><input type="number" class="form-control" id="kpiDisiplin" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
+          <div class="col-4"><label class="form-label">Sikap (15%)</label><input type="number" class="form-control" id="kpiSikap" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
+          <div class="col-4"><label class="form-label">K3 &amp; SOP (15%)</label><input type="number" class="form-control" id="kpiK3" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
         </div>
         <div class="mb-2"><label class="form-label">Catatan / Apresiasi Atasan</label><input class="form-control" id="kpiCatatan" placeholder="cth: Mencapai target produksi 105% tanpa reject"></div>
       </div>
@@ -5303,7 +5340,7 @@ function renderSaldoCuti(){
       ? `<span class="badge-soft pending">Persetujuan Manajemen</span>${a.cutiCatatan ? `<div class="small text-muted">${esc(a.cutiCatatan)}</div>` : ''}`
       : `<span class="badge-soft info">Tanggal Masuk (+1 Th)</span>`;
     return `<tr>
-      <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIP: ${esc(a.nip)}</div></td>
+      <td><button type="button" class="btn btn-link p-0 text-start text-decoration-none fw-bold" onclick="pilihDashboardKaryawanKpi('${a.id}')">${esc(a.nama)}</button><div class="small text-muted">NIP: ${esc(a.nip)}</div></td>
       <td>${esc(a.dept || '-')}</td>
       <td>${tglID(a.tglMasuk)}</td>
       <td>${basisBadge}</td>
@@ -6400,6 +6437,15 @@ function hitungSkorPeriode(mode, bulan){
     if (mode === 'hari') return tgl === today;
     if (mode === 'minggu') { const r = rentangMingguIni(); return String(tgl) >= r.mulai && String(tgl) <= r.akhir; }
     if (mode === 'bulan') return String(tgl).startsWith(bulanPrefix);
+    if (mode === 'semester') {
+      const m = +bulanPrefix.slice(5, 7);
+      const semesterAwal = m <= 6 ? 1 : 7;
+      const semesterAkhir = m <= 6 ? 6 : 12;
+      const ym = String(tgl).slice(0, 7);
+      const awal = `${tahunPrefix}-${String(semesterAwal).padStart(2,'0')}`;
+      const akhir = `${tahunPrefix}-${String(semesterAkhir).padStart(2,'0')}`;
+      return ym >= awal && ym <= akhir;
+    }
     return String(tgl).startsWith(tahunPrefix);
   };
 
@@ -6407,7 +6453,7 @@ function hitungSkorPeriode(mode, bulan){
   const PN = getPoinNilai();
   const POIN = { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':getPoinTidakLengkap(),
     'Telat & Pulang Cepat':50, 'Sakit':PN.sakit, 'Izin':PN.izin, 'Alpa':PN.alpa };
-  const basis = document.getElementById('kinBasis')?.value || 'absensi';
+  const basis = document.getElementById('kinBasis')?.value || 'gabungan';
   const perId = new Map();
   absAll.forEach(r => {
     if (statusTidakDinilaiSkor(r.status) || !matchPeriode(r.tgl)) return;   // semua libur resmi/terjadwal dan cuti dikecualikan
@@ -6544,10 +6590,96 @@ function top3PerDepartemen(items, deptScope){
     ).slice(0,3) }));
 }
 
+function kpiTermasukKaryawan(k){
+  // Cakupan yang dipilih: operator sampai Kepala Bagian; posisi Management tidak masuk penilaian individu ini.
+  const jab = `${k?.jabatan || ''} ${k?.role || ''}`.toLowerCase();
+  return !/\b(management|direktur|director|president|general manager|gm)\b/.test(jab);
+}
+function labelPeriodeKpi(mode, bulan){
+  const [y,m] = (bulan || todayStr().slice(0,7)).split('-').map(Number);
+  if (mode === 'semester') return `Semester ${m <= 6 ? 'I' : 'II'} Tahun ${y}`;
+  if (mode === 'tahun') return `Tahun ${y}`;
+  if (mode === 'hari') return `Tanggal ${tglID(todayStr())}`;
+  return `${BULAN[m-1]} ${y}`;
+}
+function renderDashboardKpiAdmin(items, mode, bulan){
+  const host = document.getElementById('kinAdminDashboard');
+  if (!host) return;
+  const depts = [...new Set(items.map(x => String(x.kar.dept || 'Tanpa Departemen').trim() || 'Tanpa Departemen'))].sort((a,b)=>a.localeCompare(b,'id'));
+  const groups = depts.map(dept => {
+    const rows = items.filter(x => (String(x.kar.dept || 'Tanpa Departemen').trim() || 'Tanpa Departemen') === dept);
+    const valid = rows.filter(x => x.adaData);
+    const avg = valid.length ? Math.round(valid.reduce((s,x)=>s+x.skorAkhir,0)/valid.length*10)/10 : 0;
+    const tercapai = valid.filter(x=>x.skorAkhir>=80).length;
+    const pembinaan = valid.filter(x=>x.skorAkhir<70).length;
+    return {dept,rows,valid,avg,tercapai,pembinaan};
+  });
+  const dinilai = items.filter(x=>x.adaData);
+  const rata = dinilai.length ? Math.round(dinilai.reduce((s,x)=>s+x.skorAkhir,0)/dinilai.length*10)/10 : 0;
+  const target = dinilai.filter(x=>x.skorAkhir>=80).length;
+  const pembinaan = dinilai.filter(x=>x.skorAkhir<70).length;
+  const periodLabel = labelPeriodeKpi(mode, bulan);
+  const label = document.getElementById('kinDeptPeriodLabel');
+  if (label) label.textContent = periodLabel;
+  const cards = document.getElementById('kinDeptCards');
+  if (cards) cards.innerHTML = [
+    ['Departemen',groups.length,'bi-buildings',''],
+    ['Karyawan dalam cakupan',items.length,'bi-people','c2'],
+    ['Rata-rata pencapaian',`${rata}/100`,'bi-speedometer2','c3'],
+    ['Mencapai target ≥ 80',`${dinilai.length ? Math.round(target/dinilai.length*100) : 0}%`,'bi-bullseye','c4']
+  ].map(([t,v,ico,cl])=>`<div class="col-6 col-xl-3"><div class="stat-card ${cl}"><div class="ico"><i class="bi ${ico}"></i></div><div><div class="lbl">${t}</div><div class="val">${v}</div><div class="sub">${t==='Departemen'?'Dalam filter aktif':t==='Karyawan dalam cakupan'?'Operator s.d. Kepala Bagian':t==='Rata-rata pencapaian'?'Gabungan absensi + KPI':'Dari karyawan yang memiliki data'}</div></div></div></div>`).join('');
+  const body = document.getElementById('tblKinDeptSummary');
+  if (body) body.innerHTML = groups.length ? groups.map(g=>{
+    const pct = g.valid.length ? Math.round(g.tercapai/g.valid.length*100) : 0;
+    const color = g.avg>=85?'#16a34a':g.avg>=70?'#d97706':'#dc2626';
+    return `<tr><td class="fw-bold">${esc(g.dept)}</td><td class="text-center">${g.valid.length}/${g.rows.length}</td><td class="text-center fw-bold">${g.valid.length?g.avg:'-'}</td><td class="text-center text-success fw-bold">${g.tercapai}</td><td class="text-center text-danger fw-bold">${g.pembinaan}</td><td style="min-width:130px"><div class="d-flex justify-content-between small mb-1"><span>${pct}% target</span><span>${g.valid.length} dinilai</span></div><div class="progress" style="height:9px"><div class="progress-bar" style="width:${pct}%;background:${color}"></div></div></td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="text-center text-muted py-3">Belum ada data departemen.</td></tr>';
+  const empSelect = document.getElementById('kinEmpSelect');
+  if (empSelect){
+    const old = empSelect.value;
+    const sorted = [...items].sort((a,b)=>(a.kar.nama||'').localeCompare(b.kar.nama||'','id'));
+    empSelect.innerHTML = '<option value="">Pilih Karyawan untuk Dashboard Individu</option>' + sorted.map(x=>`<option value="${esc(x.kar.id)}">${esc(x.kar.nip||'')} — ${esc(x.kar.nama)} (${esc(x.kar.dept||'-')})</option>`).join('');
+    if (sorted.some(x=>String(x.kar.id)===String(old))) empSelect.value = old;
+  }
+  const selectedId = empSelect?.value || '';
+  const selected = selectedId ? items.find(x=>String(x.kar.id)===String(selectedId)) : null;
+  const detail = document.getElementById('kinEmployeeDashboard');
+  if (detail){
+    if (!selected) detail.innerHTML = '<div class="text-muted small">Pilih karyawan pada filter di atas atau klik nama karyawan pada tabel untuk melihat pencapaian, rincian parameter, dan riwayat KPI.</div>';
+    else {
+      const k = selected.kar, pred = selected.adaData ? getPredikatKinerja(selected.skorAkhir) : {label:'Belum ada data',cls:'pending'};
+      const history = (DB.get('kinerja',[])||[]).filter(x=>String(x.karId)===String(k.id)).filter(x=>{
+        if(mode==='semester'){const mm=+(bulan||todayStr().slice(0,7)).slice(5,7);const lo=mm<=6?1:7;return String(x.tgl||'').startsWith(String((bulan||todayStr()).slice(0,4))) && +String(x.tgl||'').slice(5,7)>=lo && +String(x.tgl||'').slice(5,7)<=lo+5;}
+        if(mode==='tahun') return String(x.tgl||'').startsWith(String((bulan||todayStr()).slice(0,4)));
+        if(mode==='hari') return String(x.tgl||'')===todayStr();
+        return String(x.tgl||'').startsWith(bulan);
+      }).sort((a,b)=>String(b.tgl).localeCompare(String(a.tgl)));
+      const avgField = (field) => {
+        const vals = history.map(x => x[field] == null ? null : Number(x[field])).filter(x => Number.isFinite(x));
+        return vals.length ? Math.round(vals.reduce((a,b)=>a+b,0)/vals.length*10)/10 : (history.length ? Math.round(history.reduce((a,x)=>a+(Number(x.nilai)||0),0)/history.length*10)/10 : 0);
+      };
+      const metrics = [
+        ['Produktivitas',avgField('produktivitas')],
+        ['Kualitas Kerja',avgField('kualitas')],
+        ['Disiplin / Kehadiran',selected.skorDisiplin],
+        ['Kerja Sama & Sikap',avgField('sikap')],
+        ['K3 & Kepatuhan SOP',avgField('k3')]
+      ];
+      detail.innerHTML = `<div class="d-flex flex-wrap align-items-center gap-3 mb-3"><div class="avatar-sm" style="width:54px;height:54px;font-size:19px">${esc((k.nama||'K').split(' ').map(x=>x[0]).slice(0,2).join(''))}</div><div class="flex-grow-1"><div class="fw-bold fs-5">${esc(k.nama)}</div><div class="small text-muted">${esc(k.nip||'-')} · ${esc(k.dept||'-')} · ${esc(k.bagian||k.jabatan||'-')}</div></div><div class="text-end"><div class="display-6 fw-bold">${selected.adaData?selected.skorAkhir:'-'}</div><span class="badge-soft ${pred.cls}">${pred.label}</span></div></div>
+      <div class="row g-2 mb-3"><div class="col-6 col-md-3"><div class="p-3 rounded-3 bg-light"><div class="small text-muted">Hari dinilai</div><div class="fw-bold fs-5">${selected.dinilai}</div></div></div><div class="col-6 col-md-3"><div class="p-3 rounded-3 bg-light"><div class="small text-muted">Tepat waktu</div><div class="fw-bold fs-5">${selected.hadirTepat}</div></div></div><div class="col-6 col-md-3"><div class="p-3 rounded-3 bg-light"><div class="small text-muted">Terlambat</div><div class="fw-bold fs-5">${selected.telat}</div></div></div><div class="col-6 col-md-3"><div class="p-3 rounded-3 bg-light"><div class="small text-muted">Alpa</div><div class="fw-bold fs-5">${selected.alpa}</div></div></div></div>
+      <div class="row g-3"><div class="col-lg-6"><h6 class="fw-bold">Indikator Kinerja</h6>${metrics.map(([name,val])=>`<div class="mb-2"><div class="d-flex justify-content-between small"><span>${name}</span><b>${val}/100</b></div><div class="progress" style="height:8px"><div class="progress-bar" style="width:${Math.max(0,Math.min(100,val))}%"></div></div></div>`).join('')}<div class="small text-muted mt-2">Nilai parameter individu mengikuti nilai penilaian KPI terakhir/periode; skor disiplin berasal dari absensi.</div></div><div class="col-lg-6"><h6 class="fw-bold">Riwayat Penilaian KPI</h6><div class="table-responsive" style="max-height:190px"><table class="table table-sm"><thead><tr><th>Tanggal</th><th>Nilai</th><th>Penilai</th><th>Catatan</th></tr></thead><tbody>${history.length?history.map(h=>`<tr><td>${tglID(h.tgl)}</td><td class="fw-bold">${h.nilai}</td><td>${esc(h.penilai||'-')}</td><td>${esc(h.catatan||'-')}</td></tr>`).join(''):'<tr><td colspan="4" class="text-muted text-center">Belum ada penilaian KPI pada periode ini.</td></tr>'}</tbody></table></div></div></div>`;
+    }
+  }
+}
+function pilihDashboardKaryawanKpi(id){
+  const el=document.getElementById('kinEmpSelect');
+  if(el){el.value=String(id);renderKinerja();document.getElementById('kinEmployeeDashboard')?.scrollIntoView({behavior:'smooth',block:'start'});}
+}
+
 function renderKinerja(){
   const self = kinerjaHanyaSaya(), ks = self ? karyawanSaya() : null;
   const tampil = (id, on) => { const e = document.getElementById(id); if (e) e.style.display = on ? '' : 'none'; };
-  ['btnKinBest','btnKinExport','kinColCari','kinColDept','kinColChart'].forEach(id => tampil(id, !self));
+  ['btnKinBest','btnKinExport','kinColCari','kinColDept','kinColChart','kinColKaryawan'].forEach(id => tampil(id, !self));
   tampil('thKinRank', true);
   tampil('btnKinSetKet', !self && canAccess('kinerja', 'e'));
   const colT = document.getElementById('kinColTabel'); if (colT) colT.className = self ? 'col-12' : 'col-lg-8';
@@ -6600,7 +6732,7 @@ function renderKinerja(){
   }
   isiCatatanPoin();
 
-  const allScored = hitungSkorPeriode(mode, bulan);
+  const allScored = hitungSkorPeriode(mode, bulan).filter(item => kpiTermasukKaryawan(item.kar));
   kinCtx = { mode, bulan };
   const deptSaya = String(ks?.dept || '').trim().toLowerCase();
   const filtered = self
@@ -6610,6 +6742,8 @@ function renderKinerja(){
         const hay = `${a.nip} ${a.nama} ${a.dept} ${a.bagian || ''}`.toLowerCase();
         return (!q || hay.includes(q)) && (!fDept || a.dept === fDept);
       });
+  if (!self) renderDashboardKpiAdmin(filtered, mode, bulan);
+  else { const d=document.getElementById('kinAdminDashboard'); if(d)d.style.display='none'; }
   const rankById = new Map();
   top3PerDepartemen(allScored).forEach(group => group.items.forEach((item, i) => {
     rankById.set(String(item.kar.id), i + 1);
@@ -6711,6 +6845,8 @@ function openKinerjaModal(karId){
   document.getElementById('kpiKualitas').value = 90;
   document.getElementById('kpiProd').value = 90;
   document.getElementById('kpiSikap').value = 90;
+  document.getElementById('kpiDisiplin').value = 90;
+  document.getElementById('kpiK3').value = 90;
   document.getElementById('kpiNilai').value = 90;
   document.getElementById('kpiCatatan').value = '';
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalKinerja')).show();
@@ -6720,7 +6856,10 @@ function hitungRataKpiForm(){
   const q = +document.getElementById('kpiKualitas').value || 0;
   const p = +document.getElementById('kpiProd').value || 0;
   const s = +document.getElementById('kpiSikap').value || 0;
-  document.getElementById('kpiNilai').value = Math.round(((q + p + s) / 3) * 10) / 10;
+  const d = +document.getElementById('kpiDisiplin').value || 0;
+  const k3 = +document.getElementById('kpiK3').value || 0;
+  const nilai = p*.30 + q*.25 + d*.15 + s*.15 + k3*.15;
+  document.getElementById('kpiNilai').value = Math.round(nilai * 10) / 10;
 }
 
 function simpanKinerja(){
@@ -6737,6 +6876,9 @@ function simpanKinerja(){
     kualitas: +document.getElementById('kpiKualitas').value || 0,
     produktivitas: +document.getElementById('kpiProd').value || 0,
     sikap: +document.getElementById('kpiSikap').value || 0,
+    disiplin: +document.getElementById('kpiDisiplin').value || 0,
+    k3: +document.getElementById('kpiK3').value || 0,
+    bobot: { produktivitas:30, kualitas:25, disiplin:15, sikap:15, k3:15 },
     nilai, catatan, penilai: currentUser ? currentUser.nama : 'Admin'
   });
   DB.set('kinerja', list);
