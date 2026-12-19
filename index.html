@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.32.0';
+const APP_VER = '2.34.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -971,7 +971,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             </div>
             <div class="panel-body">
               <div class="alert alert-info py-2 small mb-3" id="infoAlurCutiSaya">
-                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan diteruskan sesuai jenjang jabatan (Pengawas → Kepala Regu → Kepala Seksi → Kepala Bagian → Manager → Direktur), mengikuti <b>Alur Otorisasi</b> tiap departemen yang diatur HRD.
+                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan diteruskan sesuai jenjang jabatan (Pengawas → Kepala Regu → Kepala Seksi → Kepala Bagian → Kepala Departemen → Manager → Direktur), mengikuti <b>Alur Otorisasi</b> tiap departemen yang diatur HRD.
               </div>
               <div class="table-responsive">
                 <table class="table">
@@ -3233,7 +3233,7 @@ function renderApprovalBadgesCell(c){
     const flow = c.approvalFlow;
     const fmt = st => `<div class="mb-1"><b>${esc(st.label)}</b>: <span class="step-pill ${st.status==='Disetujui'?'done':st.status==='Ditolak'?'rej':'wait'}">${esc(st.status)}</span>${st.by?`<div class="small text-muted">${esc(st.by)} (${tglID(st.at)})</div>`:''}</div>`;
     const first = flow.filter(st=>['pengawas','karu','kasi'].includes(st.key));
-    const last = flow.filter(st=>['kabag','manager','direktur','management'].includes(st.key));
+    const last = flow.filter(st=>['kabag','kadep','manager','direktur','management'].includes(st.key));
     return {pill1:first.length?first.map(fmt).join(''):'<span class="text-muted small">Tidak diperlukan</span>',pill2:last.map(fmt).join('')};
   }
   const k1 = c.appKasi || 'Menunggu';
@@ -3307,7 +3307,7 @@ function renderCutiSayaPage(){
     const { pill1, pill2 } = renderApprovalBadgesCell(c);
     const stCls = c.status === 'Disetujui' ? 'active' : (c.status === 'Ditolak' ? 'inactive' : 'pending');
     const firstStage = tahapApprovalAktif(c);
-    const canCancel = firstStage ? ['pengawas','karu','kasi','kabag','manager','direktur','management'].includes(firstStage.key) : c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
+    const canCancel = firstStage ? ['pengawas','karu','kasi','kabag','kadep','manager','direktur','management'].includes(firstStage.key) : c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
     return `<tr>
       <td>${tglID(c.tglAjuan)}</td>
       <td class="fw-semibold">${esc(c.jenis)}</td>
@@ -3337,9 +3337,9 @@ function renderApprovalBagian(){
     const pemohon = kars.find(x => String(x.id) === String(c.karId)) || {};
     const cDept = c.dept || pemohon.dept || '';
     const cBagian = c.bagian || pemohon.bagian || '';
-    if (prof.dept && !prof.isDirektur && cDept !== prof.dept) return false;
-    const activeStage = tahapApprovalAktif(c);
-    if (activeStage && ['pengawas','karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
+    const activeStage = tahapApprovalAktif(c), modeNip = !!(activeStage && activeStage.nips);
+    if (!modeNip && prof.dept && !prof.isDirektur && cDept !== prof.dept) return false;
+    if (activeStage && !modeNip && ['pengawas','karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
     if (!activeStage && (prof.isPengawas || prof.isKaru || prof.isKasi) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
     if (mode === 'pending') return pendingIds.has(String(c.id));
     return true;
@@ -3488,7 +3488,7 @@ function prosesApprovalCuti(id, tahap, keputusan){
   const active = flow ? tahapApprovalAktif(c) : null;
   const key = active ? active.key : tahap;
   const labelTahap = active ? active.label : (key === 'kasi' ? 'Kepala Seksi' : key === 'karu' ? 'Kepala Regu' : key === 'management' ? 'Management' : 'Kepala Bagian');
-  if (!prof.isAdmin && (!active || !pejabatCocokDenganTahap(prof, key))) return toast('⛔ Anda tidak memiliki wewenang pada tahap persetujuan ini.');
+  if (!prof.isAdmin && (!active || !pejabatCocokDenganTahap(prof, key, active))) return toast('⛔ Anda tidak memiliki wewenang pada tahap persetujuan ini.');
   if (!confirm(`Konfirmasi ${keputusan === 'Disetujui' ? 'MENYETUJUI' : 'MENOLAK'} pengajuan cuti ini sebagai ${labelTahap}?`)) return;
   if (flow && active){
     active.status = keputusan; active.by = currentUser.nama; active.at = todayStr();
@@ -8232,27 +8232,28 @@ window.printSlipGaji = function(){
 <div class="modal fade" id="modalEditProfil" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-gear me-2"></i>Edit Profil Saya</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" id="modalEditProfilBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="profilSimpanEdit()"><i class="bi bi-save me-1"></i>Simpan Perubahan</button></div></div></div></div>
 <script>
 // ===== ALUR OTORISASI PER DEPARTEMEN (jenjang: Operator < Pengawas < Kepala Regu < Kepala Seksi < Kepala Bagian < Manager < Direktur) + KPI v2 =====
-const KEYS = ['pengawas','karu','kasi','kabag','manager','direktur'];
-const LV = { pengawas:1, karu:2, kasi:3, kabag:4, manager:5, direktur:6 };
-const LVL = { pengawas:'Pengawas', karu:'Kepala Regu', kasi:'Kepala Seksi', kabag:'Kepala Bagian', manager:'Manager', direktur:'Direktur', management:'Management' };
-const JAB_URUT = ['Operator','Pengawas','Kepala Regu','Kepala Seksi','Kepala Bagian','Manager','Direktur'];
-const ALUR_DEF = { cuti:['pengawas','karu','kasi','kabag'], nilai:[...KEYS], pejabat:{} };
+const KEYS = ['pengawas','karu','kasi','kabag','kadep','manager','direktur'];
+const LV = { pengawas:1, karu:2, kasi:3, kabag:4, kadep:5, manager:6, direktur:7 };
+const LVL = { pengawas:'Pengawas', karu:'Kepala Regu', kasi:'Kepala Seksi', kabag:'Kepala Bagian', kadep:'Kepala Departemen', manager:'Manager', direktur:'Direktur', management:'Management' };
+const JAB_URUT = ['Operator','Pengawas','Kepala Regu','Kepala Seksi','Kepala Bagian','Kepala Departemen','Manager','Direktur'];
+const ALUR_DEF = { cuti:['pengawas','karu','kasi','kabag'], nilai:[...KEYS], pejabat:{}, cutiRows:[], nilaiRows:[] };
 let _tc = null; // cache sesaat agar perhitungan tidak membaca storage berulang
 const tc = () => _tc || (_tc = { alur: DB.get('alurDept', {}) || {}, kars: DB.get('karyawan', []), lv: new Map() }, setTimeout(() => _tc = null, 0), _tc);
 { const _ds = DB.set; DB.set = function(k, ...a){ if (k === 'alurDept' || k === 'karyawan') _tc = null; return _ds.call(this, k, ...a); }; }
 function levelJabatan(j){
   const t = String(j || '').toLowerCase();
-  if (/direktur|director|president|presiden/.test(t)) return 6;
+  if (/direktur|director|president|presiden/.test(t)) return 7;
+  if (/manager|manajer/.test(t)) return 6;
+  if (/kepala departemen|kepala dept|\bkadep\b/.test(t)) return 5;
   if (/kepala bagian|\bkabag\b/.test(t)) return 4;
-  if (/manager|manajer/.test(t)) return 5;
-  if (/kepala seksi|\bkasi\b/.test(t)) return 3;
+  if (/kepala seksi|\bkasi\b|\bkasie\b/.test(t)) return 3;
   if (/kepala regu|\bkaru\b/.test(t)) return 2;
   if (/pengawas/.test(t)) return 1;
   return 0;
 }
 function getAlurDept(d){
   const all = tc().alur, k = Object.keys(all).find(x => normTeks(x) === normTeks(d)), c = k ? { ...all[k] } : {};
-  if (k && !c.v3){ c.cuti = (c.cuti || []).filter(x => KEYS.includes(x)); c.nilai = [...new Set([...(c.nilai || []).filter(x => KEYS.includes(x)), 'pengawas', 'manager', 'direktur'])]; }
+  if (k && !c.v4){ c.cuti = (c.cuti || []).filter(x => KEYS.includes(x)); c.nilai = [...new Set([...(c.nilai || []).filter(x => KEYS.includes(x)), 'pengawas', 'kadep', 'manager', 'direktur'])]; }
   return { ...ALUR_DEF, ...c };
 }
 function levelKar(k){
@@ -8266,53 +8267,14 @@ function levelKar(k){
 function cakupan(x, p, key){
   const sd = normTeks(x.dept) === normTeks(p.dept);
   if (['pengawas','karu','kasi'].includes(key)) return sd && (!p.bagian || normTeks(x.bagian) === normTeks(p.bagian));
-  if (key === 'kabag') return sd;
+  if (key === 'kabag' || key === 'kadep') return sd;
   if (key === 'manager') return sd || !x.dept;
   return true;
 }
 const adaPejabat = (p, key) => tc().kars.some(x => x.status === 'aktif' && String(x.id) !== String(p.id) && levelKar(x) === LV[key] && cakupan(x, p, key));
-function stepsUntukLevel(p, lv){
-  const al = getAlurDept(p.dept), ada = KEYS.filter(k => LV[k] > lv && adaPejabat(p, k));
-  let st = ada.filter(k => al.cuti.includes(k));
-  if (!st.length && ada.length) st = [ada[0]];   // pengaju tingkat atas: naik ke pejabat terdekat di atasnya
-  return st.length ? st.map(k => ({ key:k, label:LVL[k] })) : [{ key:'management', label:'Management' }];
-}
-function susunTahapApprovalCuti(p){ return stepsUntukLevel(p, levelKar(p)); }
-function getApprovalProfile(user){
-  const base = { isPengawas:false, isKaru:false, isKasi:false, isKabag:false, isManager:false, isDirektur:false, isManagement:false, isApprover:false, isAdmin:false, level:0, dept:'', bagian:'' };
-  if (!user) return base;
-  const isAdmin = ['Super Admin','Admin HRD'].includes(user.role);
-  const kar = (user.karyawanId != null ? tc().kars.find(x => String(x.id) === String(user.karyawanId)) : null) || karyawanSaya();
-  const role = String(user.role || '').toLowerCase();
-  let lv = kar ? levelKar(kar) : 0;
-  if (!lv) lv = Math.max(levelJabatan(role), /manajemen|management/.test(role) ? 5 : 0); // akun tanpa data karyawan: baca dari nama role
-  const p = { ...base, isAdmin, kar, level:lv, dept:(kar && kar.dept) || user.dept || '', bagian:(kar && kar.bagian) || user.bagian || '' };
-  p.isPengawas = lv === 1; p.isKaru = lv === 2; p.isKasi = lv === 3; p.isKabag = lv === 4; p.isManager = lv === 5; p.isDirektur = lv === 6;
-  p.isManagement = lv >= 5; p.isApprover = lv >= 1; return p;
-}
-function pejabatCocokDenganTahap(prof, tahap){ return tahap === 'management' ? prof.isManagement : LV[tahap] === prof.level; }
-function getPendingApprovalsForUser(user){
-  const prof = getApprovalProfile(user), all = DB.get('cuti', []);
-  if (prof.isAdmin) return all.filter(c => !['Disetujui','Ditolak'].includes(c.status));
-  if (!prof.isApprover) return [];
-  const kars = tc().kars, me = { dept:prof.dept, bagian:prof.bagian };
-  return all.filter(c => {
-    if (String(c.karId) === String(user.karyawanId)) return false;
-    const pem = kars.find(x => String(x.id) === String(c.karId)) || {}, pd = { dept:c.dept || pem.dept, bagian:c.bagian || pem.bagian }, active = tahapApprovalAktif(c);
-    if (!active) return normTeks(pd.dept) === normTeks(prof.dept) && (prof.isKasi && (c.appKasi || 'Menunggu') === 'Menunggu' || prof.isKabag && c.appKasi === 'Disetujui' && (c.appKabag || 'Menunggu') === 'Menunggu');
-    if (!pejabatCocokDenganTahap(prof, active.key)) return false;
-    return active.key === 'management' ? true : cakupan(me, pd, active.key);
-  });
-}
 function kpiTermasukKaryawan(k){ return !/\b(direktur|director|president|management)\b/.test(`${k?.jabatan || ''} ${k?.role || ''}`.toLowerCase()); }
 // Penilai = pejabat terdekat di atas karyawan yang diizinkan menilai pada alur departemennya
 function penilaiKey(p){ const al = getAlurDept(p.dept), lv = levelKar(p); return KEYS.find(k => LV[k] > lv && al.nilai.includes(k) && adaPejabat(p, k)) || null; }
-function kinScope(){
-  const pr = getApprovalProfile(currentUser), kars = tc().kars.filter(x => x.status === 'aktif' && kpiTermasukKaryawan(x));
-  if (pr.isAdmin) return kars; if (!pr.isApprover) return [];
-  const me = { dept:pr.dept, bagian:pr.bagian }, key = KEYS[pr.level - 1];
-  return kars.filter(x => String(x.id) !== String(pr.kar && pr.kar.id) && penilaiKey(x) === key && cakupan(me, x, key));
-}
 const KPI_NILAI = (p, q, s, k) => Math.round((p * .35 + q * .30 + s * .20 + k * .15) * 10) / 10;
 const kpiOK = v => Number.isFinite(v) && v >= 0 && v <= 100;
 let kpiEditId = null;
@@ -8401,27 +8363,113 @@ function kpiUpload(){
 }
 
 // ---------- Menu Alur Otorisasi per Departemen ----------
+// ---------- Otorisasi berbasis NIP per departemen (cutiRows / nilaiRows) ----------
+const nipPejabat = () => { const c = tc(); if (!c.np){ c.np = new Set(); Object.values(c.alur).forEach(a => ['cutiRows','nilaiRows'].forEach(g => (a[g] || []).forEach(r => (r.nip || []).forEach(n => c.np.add(String(n)))))); } return c.np; };
+function levelEfektif(p, al){ let lv = levelKar(p); [...(al.cutiRows || []), ...(al.nilaiRows || [])].forEach(r => { if ((r.nip || []).map(String).includes(String(p.nip))) lv = Math.max(lv, LV[r.lv]); }); return lv; }
+function stepsUntukLevel(p, lv){
+  const al = getAlurDept(p.dept);
+  if ((al.cutiRows || []).length){   // mode NIP: hanya pejabat yang didaftarkan HRD untuk departemen ini
+    const me = String(p.nip || ''), st = al.cutiRows.map(r => ({ key:r.lv, label:LVL[r.lv], nips:(r.nip || []).map(String).filter(n => n !== me) })).filter(r => LV[r.key] > lv && r.nips.length).sort((a, b) => LV[a.key] - LV[b.key]);
+    return st.length ? st : [{ key:'management', label:'Management' }];
+  }
+  const ada = KEYS.filter(k => LV[k] > lv && adaPejabat(p, k));   // mode otomatis dari jabatan
+  let st = ada.filter(k => al.cuti.includes(k));
+  if (!st.length && ada.length) st = [ada[0]];
+  return st.length ? st.map(k => ({ key:k, label:LVL[k] })) : [{ key:'management', label:'Management' }];
+}
+function susunTahapApprovalCuti(p){ return stepsUntukLevel(p, levelEfektif(p, getAlurDept(p.dept))); }
+function getApprovalProfile(user){
+  const base = { isPengawas:false, isKaru:false, isKasi:false, isKabag:false, isKadep:false, isManager:false, isDirektur:false, isManagement:false, isApprover:false, isAdmin:false, level:0, dept:'', bagian:'' };
+  if (!user) return base;
+  const isAdmin = ['Super Admin','Admin HRD'].includes(user.role);
+  const kar = (user.karyawanId != null ? tc().kars.find(x => String(x.id) === String(user.karyawanId)) : null) || karyawanSaya();
+  const role = String(user.role || '').toLowerCase();
+  let lv = kar ? levelKar(kar) : 0;
+  if (!lv) lv = Math.max(levelJabatan(role), /manajemen|management/.test(role) ? 6 : 0);
+  const p = { ...base, isAdmin, kar, level:lv, dept:(kar && kar.dept) || user.dept || '', bagian:(kar && kar.bagian) || user.bagian || '' };
+  p.isPengawas = lv === 1; p.isKaru = lv === 2; p.isKasi = lv === 3; p.isKabag = lv === 4; p.isKadep = lv === 5; p.isManager = lv === 6; p.isDirektur = lv === 7;
+  p.isManagement = lv >= 6; p.isApprover = lv >= 1 || !!(kar && nipPejabat().has(String(kar.nip))); return p;
+}
+function pejabatCocokDenganTahap(prof, tahap, step){
+  if (step && step.nips) return !!(prof.kar && step.nips.map(String).includes(String(prof.kar.nip)));
+  return tahap === 'management' ? prof.isManagement : LV[tahap] === prof.level;
+}
+function getPendingApprovalsForUser(user){
+  const prof = getApprovalProfile(user), all = DB.get('cuti', []);
+  if (prof.isAdmin) return all.filter(c => !['Disetujui','Ditolak'].includes(c.status));
+  if (!prof.isApprover) return [];
+  const kars = tc().kars, me = { dept:prof.dept, bagian:prof.bagian };
+  return all.filter(c => {
+    if (String(c.karId) === String(user.karyawanId)) return false;
+    const pem = kars.find(x => String(x.id) === String(c.karId)) || {}, pd = { dept:c.dept || pem.dept, bagian:c.bagian || pem.bagian }, active = tahapApprovalAktif(c);
+    if (!active) return normTeks(pd.dept) === normTeks(prof.dept) && (prof.isKasi && (c.appKasi || 'Menunggu') === 'Menunggu' || prof.isKabag && c.appKasi === 'Disetujui' && (c.appKabag || 'Menunggu') === 'Menunggu');
+    if (active.nips) return pejabatCocokDenganTahap(prof, active.key, active);
+    if (!pejabatCocokDenganTahap(prof, active.key)) return false;
+    return active.key === 'management' ? true : cakupan(me, pd, active.key);
+  });
+}
+function penilaiRow(x, al){
+  const me = String(x.nip), lv = levelEfektif(x, al);
+  return (al.nilaiRows || []).map(r => ({ lv:r.lv, nip:(r.nip || []).map(String).filter(n => n !== me) })).filter(r => LV[r.lv] > lv && r.nip.length).sort((a, b) => LV[a.lv] - LV[b.lv])[0] || null;
+}
+function kinScope(){
+  const pr = getApprovalProfile(currentUser), kars = tc().kars.filter(x => x.status === 'aktif' && kpiTermasukKaryawan(x));
+  if (pr.isAdmin) return kars; if (!pr.isApprover) return [];
+  const nip = String(pr.kar && pr.kar.nip || ''), me = { dept:pr.dept, bagian:pr.bagian }, key = pr.level ? KEYS[pr.level - 1] : null;
+  return kars.filter(x => {
+    if (String(x.id) === String(pr.kar && pr.kar.id)) return false;
+    const al = getAlurDept(x.dept);
+    if ((al.nilaiRows || []).length){ const r = penilaiRow(x, al); return !!r && !!nip && r.nip.includes(nip); }
+    return !!key && penilaiKey(x) === key && cakupan(me, x, key);
+  });
+}
+
+// ---------- Menu Alur Otorisasi per Departemen (input NIP) ----------
+const ALURUI = {};
+const alurOpsi = sel => KEYS.map(k => `<option value="${k}" ${k === sel ? 'selected' : ''}>${LVL[k]}</option>`).join('');
+function alurNamaHint(v){
+  const m = new Map(tc().kars.map(k => [String(k.nip), k])), l = String(v || '').split(/[\s,;]+/).filter(Boolean);
+  return l.map(n => m.has(n) ? `<span class="text-success">${esc(m.get(n).nama)}</span>` : `<span class="text-danger">${esc(n)} (tidak ditemukan)</span>`).join(', ');
+}
+function alurBlok(i, g){
+  const L = ALURUI[i][g];
+  document.getElementById(`alur-${i}-${g}`).innerHTML = L.length ? L.map((r, j) => `<div class="d-flex flex-wrap gap-2 mb-2 align-items-start"><select class="form-select form-select-sm" style="width:150px" onchange="alurSet(${i},'${g}',${j},'lv',this.value)">${alurOpsi(r.lv)}</select><div style="flex:1;min-width:170px"><input class="form-control form-control-sm" placeholder="NIP (pisahkan koma)" value="${esc(r.nip)}" oninput="alurSet(${i},'${g}',${j},'nip',this.value)"><div class="small" id="ah-${i}-${g}-${j}">${alurNamaHint(r.nip)}</div></div><button class="btn btn-sm btn-outline-danger" onclick="alurHapus(${i},'${g}',${j})"><i class="bi bi-x-lg"></i></button></div>`).join('') : '<div class="small text-muted mb-2">Belum diatur — mengikuti jabatan secara otomatis.</div>';
+}
+const alurTambah = (i, g) => { ALURUI[i][g].push({ lv:'kasi', nip:'' }); alurBlok(i, g); };
+const alurHapus = (i, g, j) => { ALURUI[i][g].splice(j, 1); alurBlok(i, g); };
+function alurSet(i, g, j, f, v){ ALURUI[i][g][j][f] = v; if (f === 'nip') document.getElementById(`ah-${i}-${g}-${j}`).innerHTML = alurNamaHint(v); }
+function alurIsiOtomatis(i){
+  const d = DB.get('depts', [])[i], ang = tc().kars.filter(x => x.status === 'aktif' && normTeks(x.dept) === normTeks(d));
+  if ((ALURUI[i].cuti.length || ALURUI[i].nilai.length) && !confirm('Isian yang ada akan diganti dengan hasil deteksi dari jabatan. Lanjutkan?')) return;
+  const rows = KEYS.map(k => ({ lv:k, nip:ang.filter(x => levelJabatan(x.jabatan) === LV[k]).map(x => x.nip).join(', ') })).filter(r => r.nip);
+  ALURUI[i].cuti = rows.map(r => ({ ...r })); ALURUI[i].nilai = rows.map(r => ({ ...r })); alurBlok(i, 'cuti'); alurBlok(i, 'nilai');
+}
+function alurRantai(rows){ const m = new Map(tc().kars.map(k => [String(k.nip), k.nama])); return (rows || []).slice().sort((a, b) => LV[a.lv] - LV[b.lv]).map(r => `${LVL[r.lv]} (${(r.nip || []).map(n => m.get(String(n)) || n).join(' / ')})`).join(' → '); }
 function renderAlurOtor(){
-  const depts = DB.get('depts', []), kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
-  document.getElementById('alurBody').innerHTML = `<div class="alert alert-info small"><b>Jenjang jabatan (terbawah → teratas):</b><br>${JAB_URUT.join(' → ')}<br>Alur cuti mengikuti jenjang ini: pengajuan naik ke atasan di atas jabatan pemohon, <b>tahap tanpa pejabat otomatis dilewati</b>, dan pemohon tingkat atas (mis. Kepala Bagian) naik ke pejabat terdekat di atasnya. Penilai KPI adalah pejabat terdekat di atas karyawan yang dicentang “berwenang menilai”. “Pejabat khusus” dipakai bila jabatan di departemen tidak sesuai pola baku; bila kosong, pejabat dideteksi dari nama jabatan. Pengajuan cuti yang sudah berjalan tidak berubah alurnya.</div>` + depts.map((d, i) => {
-    const al = getAlurDept(d), ang = kars.filter(x => normTeks(x.dept) === normTeks(d));
-    const cb = (g, k) => `<label class="me-3 text-nowrap"><input type="checkbox" class="form-check-input me-1" data-d="${i}" data-g="${g}" value="${k}" ${al[g].includes(k) ? 'checked' : ''}>${LVL[k]}</label>`;
-    const sel = k => `<div class="col-md-4"><label class="small fw-semibold">${LVL[k]} (pejabat khusus)</label><select multiple size="3" class="form-select form-select-sm" data-d="${i}" data-g="pj" data-k="${k}">${ang.map(x => `<option value="${esc(x.nip)}" ${(al.pejabat[k] || []).includes(String(x.nip)) ? 'selected' : ''}>${esc(x.nama)} — ${esc(x.jabatan || '')}</option>`).join('')}</select><div class="small text-muted">Terdeteksi: ${esc(ang.filter(x => levelJabatan(x.jabatan) === LV[k]).map(x => x.nama).join(', ') || '-')}</div></div>`;
-    const prev = JAB_URUT.slice(0, 6).map((j, lv) => `<tr><td>${j}</td><td>${stepsUntukLevel({ id:-1, dept:d, bagian:'' }, lv).map(s => s.label).join(' → ')}</td></tr>`).join('');
-    return `<div class="panel mb-3"><div class="panel-head"><h6>${esc(d)} <span class="small text-muted">(${ang.length} karyawan)</span></h6></div><div class="panel-body">
-      <div class="mb-2"><b>Persetujuan cuti</b> (tahap yang dipakai): ${KEYS.map(k => cb('cuti', k)).join('')}</div>
-      <div class="mb-2"><b>Berwenang menilai KPI:</b> ${KEYS.map(k => cb('nilai', k)).join('')}</div>
-      <div class="row g-2">${KEYS.map(sel).join('')}</div>
-      <details class="mt-2"><summary class="small fw-semibold">Pratinjau alur cuti per jabatan pemohon (sesuai data saat ini)</summary><table class="table table-sm small mt-2 mb-0"><thead><tr><th>Pemohon</th><th>Alur persetujuan</th></tr></thead><tbody>${prev}</tbody></table></details>
+  const depts = DB.get('depts', []);
+  document.getElementById('alurBody').innerHTML = `<div class="alert alert-info small"><b>Cara mengatur:</b> per departemen, tambahkan tahap lalu isi <b>NIP</b> pejabat yang berwenang (boleh lebih dari satu NIP per tahap; salah satunya cukup untuk menyetujui). Tahap diurutkan otomatis sesuai jenjang: ${JAB_URUT.slice(1).join(' → ')}. Departemen boleh hanya memakai sebagian tahap (mis. hanya Kepala Departemen). Bila dikosongkan, alur mengikuti jabatan otomatis. <b>Catatan:</b> NIP pada satu tahap berlaku untuk seluruh karyawan departemen tersebut. Pengajuan cuti yang sudah berjalan tidak berubah alurnya.</div>` + depts.map((d, i) => {
+    const al = getAlurDept(d), rows = r => (r || []).map(x => ({ lv:x.lv, nip:(x.nip || []).join(', ') }));
+    ALURUI[i] = { cuti:rows(al.cutiRows), nilai:rows(al.nilaiRows) };
+    return `<div class="panel mb-3"><div class="panel-head d-flex justify-content-between align-items-center gap-2"><h6 class="mb-0">${esc(d)}</h6><button class="btn btn-sm btn-outline-secondary" onclick="alurIsiOtomatis(${i})">Isi dari jabatan</button></div><div class="panel-body">
+      <div class="fw-semibold mb-1">Persetujuan cuti <span class="small fw-normal text-muted">(berurutan)</span></div><div id="alur-${i}-cuti"></div><button class="btn btn-sm btn-outline-primary mb-1" onclick="alurTambah(${i},'cuti')"><i class="bi bi-plus-lg"></i> Tambah tahap</button>
+      <div class="fw-semibold mt-3 mb-1">Penilai KPI <span class="small fw-normal text-muted">(karyawan dinilai oleh tahap terdekat di atas jabatannya)</span></div><div id="alur-${i}-nilai"></div><button class="btn btn-sm btn-outline-primary mb-1" onclick="alurTambah(${i},'nilai')"><i class="bi bi-plus-lg"></i> Tambah penilai</button>
+      ${(al.cutiRows || []).length ? `<div class="small text-muted mt-2">Alur tersimpan: ${esc(alurRantai(al.cutiRows))}</div>` : ''}
       <div class="text-end mt-2"><button class="btn btn-sm btn-primary-c" onclick="simpanAlur(${i})">Simpan Alur</button></div></div></div>`;
   }).join('');
+  depts.forEach((d, i) => { alurBlok(i, 'cuti'); alurBlok(i, 'nilai'); });
 }
 function simpanAlur(i){
-  const d = DB.get('depts', [])[i], q = s => [...document.querySelectorAll(`[data-d="${i}"]${s}`)];
-  const cuti = q('[data-g="cuti"]:checked').map(x => x.value), nilai = q('[data-g="nilai"]:checked').map(x => x.value);
-  if (!cuti.length) return toast('⚠️ Pilih minimal satu tahap persetujuan cuti.');
-  const pejabat = {}; q('[data-g="pj"]').forEach(s => pejabat[s.dataset.k] = [...s.selectedOptions].map(o => o.value));
-  const cfg = DB.get('alurDept', {}) || {}; cfg[d] = { cuti, nilai, pejabat, v3:true }; DB.set('alurDept', cfg); _tc = null;
-  addLog('Ubah Alur Otorisasi', `${d}: cuti ${cuti.join('>')} | nilai ${nilai.join(',')}`); toast(`✅ Alur ${d} disimpan.`); renderAlurOtor();
+  const d = DB.get('depts', [])[i], nipOk = new Set(tc().kars.map(k => String(k.nip))), salah = [], hasil = {};
+  ['cuti','nilai'].forEach(g => {
+    const m = {};
+    ALURUI[i][g].forEach(r => { const l = String(r.nip || '').split(/[\s,;]+/).filter(Boolean); l.forEach(n => { if (!nipOk.has(n)) salah.push(n); }); if (l.length) m[r.lv] = [...new Set([...(m[r.lv] || []), ...l])]; });
+    hasil[g] = Object.keys(m).sort((a, b) => LV[a] - LV[b]).map(k => ({ lv:k, nip:m[k] }));
+  });
+  if (salah.length) return toast('⚠️ NIP tidak ditemukan: ' + [...new Set(salah)].join(', '));
+  const cfg = DB.get('alurDept', {}) || {}, old = cfg[d] || {};
+  cfg[d] = { cuti:old.cuti || ALUR_DEF.cuti, nilai:old.nilai || ALUR_DEF.nilai, pejabat:old.pejabat || {}, v4:true, cutiRows:hasil.cuti, nilaiRows:hasil.nilai };
+  DB.set('alurDept', cfg); _tc = null;
+  addLog('Ubah Alur Otorisasi', `${d}: cuti ${hasil.cuti.map(r => r.lv).join('>') || 'otomatis'} | nilai ${hasil.nilai.map(r => r.lv).join(',') || 'otomatis'}`);
+  toast(`✅ Alur ${d} disimpan.`); renderAlurOtor();
 }
 </script>
