@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.30.0';
+const APP_VER = '2.32.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -256,7 +256,7 @@ const SYNC = (function(){
         Store.setItem(r.key, baru); catat(k, r.value);
       });
       if (!data.length) {   // cloud masih kosong: kirim data perangkat ini
-        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','poinNilai','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','kes_surat','kes_cek','kes_pesan','logs','uiVer']
+        simpanAntrean(['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','poinNilai','alurDept','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs','kes_surat','kes_cek','kes_pesan','logs','uiVer']
           .filter(k => Store.getItem(APP_PREFIX + k) !== null));
       }
       await tarikAbsensi();
@@ -971,7 +971,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             </div>
             <div class="panel-body">
               <div class="alert alert-info py-2 small mb-3" id="infoAlurCutiSaya">
-                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan diteruskan berurutan: <b>Kepala Regu</b> → <b>Kepala Seksi</b> → <b>Kepala Bagian</b> (tahap tanpa pejabat dilewati). Cuti <b>Kepala Bagian</b> langsung ke <b>Management</b>.
+                <i class="bi bi-diagram-3-fill me-1"></i> <b>Alur Persetujuan Cuti:</b> Pengajuan diteruskan sesuai jenjang jabatan (Pengawas → Kepala Regu → Kepala Seksi → Kepala Bagian → Manager → Direktur), mengikuti <b>Alur Otorisasi</b> tiap departemen yang diatur HRD.
               </div>
               <div class="table-responsive">
                 <table class="table">
@@ -1069,6 +1069,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
     <!-- 2B. DASBOR KINERJA KARYAWAN (ADMIN & KARYAWAN) -->
     <div class="section" id="sec-kinerja">
       <div class="row g-3 mb-3" id="kinerjaHighlights"></div>
+      <div id="kinPenilaiBox"></div>
       <div class="panel">
         <div class="panel-head">
           <h6><i class="bi bi-award-fill text-warning me-1"></i> Dasbor Evaluasi &amp; Skor Kinerja Karyawan</h6>
@@ -1077,7 +1078,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <button class="btn btn-sm btn-warning fw-bold" onclick="openBestDeptPopup(true)"><i class="bi bi-building me-1"></i> Departemen Terbaik</button>
             <button class="btn btn-sm btn-warning fw-bold" id="btnKinBest" onclick="openBestKaryawanPopup(true)"><i class="bi bi-trophy-fill me-1"></i> Karyawan Terbaik</button>
             <button class="btn btn-sm btn-outline-primary" id="btnKinExport" onclick="exportKinerjaXLS()"><i class="bi bi-file-excel me-1"></i> Export Kinerja</button>
-            <button class="btn btn-sm btn-primary-c perm-create" onclick="openKinerjaModal()"><i class="bi bi-plus-lg me-1"></i> Input Penilaian KPI</button>
+            <button class="btn btn-sm btn-primary-c" id="btnInputKpi" onclick="openKinerjaModal()"><i class="bi bi-plus-lg me-1"></i> Input Penilaian KPI</button>
           </div>
         </div>
         <div class="panel-body">
@@ -1382,6 +1383,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
     </div>
 
     <!-- 5. CUTI KARYAWAN (ADMIN HRD — TERHUBUNG DENGAN PENGAJUAN KARYAWAN) -->
+    <div class="section" id="sec-alurotor"><div class="panel"><div class="panel-head"><h6><i class="bi bi-diagram-3 me-1"></i> Alur Otorisasi Cuti &amp; Penilaian per Departemen</h6></div><div class="panel-body" id="alurBody"></div></div></div>
     <div class="section" id="sec-cuti">
       <ul class="nav form-tabs mb-3" id="cutiTabs">
         <li class="nav-item"><button class="nav-link active" id="btnTabTransaksiCuti" data-bs-toggle="tab" data-bs-target="#tabTransaksiCuti" type="button"><i class="bi bi-journal-text me-1"></i> Pengajuan &amp; Riwayat Pengambilan Cuti <span class="badge bg-danger ms-1 d-none" id="adminCutiPendingBadge">0</span></button></li>
@@ -2263,17 +2265,9 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="mb-3"><label class="form-label">Pilih Karyawan *</label><select class="form-select" id="kpiKarId"></select></div>
         <div class="row g-2 mb-3">
           <div class="col-6"><label class="form-label">Tanggal Penilaian *</label><input type="date" class="form-control" id="kpiTgl"></div>
-          <div class="col-6"><label class="form-label">Nilai KPI / Target (0–100) *</label><input type="number" class="form-control" id="kpiNilai" min="0" max="100" value="90"></div>
+          <div class="col-6"><label class="form-label">Nilai KPI (otomatis)</label><input type="number" class="form-control" id="kpiNilai" readonly></div>
         </div>
-        <div class="alert alert-info py-2 small mb-3"><b>Bobot KPI:</b> Produktivitas 30% · Kualitas 25% · Disiplin 15% · Sikap/Kerja Sama 15% · K3 &amp; SOP 15%. Nilai akhir dihitung otomatis.</div>
-        <div class="row g-2 mb-3">
-          <div class="col-6"><label class="form-label">Produktivitas (30%)</label><input type="number" class="form-control" id="kpiProd" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-6"><label class="form-label">Kualitas Kerja (25%)</label><input type="number" class="form-control" id="kpiKualitas" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-4"><label class="form-label">Disiplin (15%)</label><input type="number" class="form-control" id="kpiDisiplin" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-4"><label class="form-label">Sikap (15%)</label><input type="number" class="form-control" id="kpiSikap" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-          <div class="col-4"><label class="form-label">K3 &amp; SOP (15%)</label><input type="number" class="form-control" id="kpiK3" min="0" max="100" value="90" oninput="hitungRataKpiForm()"></div>
-        </div>
-        <div class="mb-2"><label class="form-label">Catatan / Apresiasi Atasan</label><input class="form-control" id="kpiCatatan" placeholder="cth: Mencapai target produksi 105% tanpa reject"></div>
+        <div class="alert alert-info py-2 small mb-3"><b>Bobot KPI:</b> Produktivitas 35% · Kualitas 30% · Sikap/Kerja Sama 20% · K3 &amp; SOP 15%. Disiplin tidak dinilai di sini (sudah dari absensi). Satu penilaian per karyawan per bulan.</div><div class="row g-2 mb-3"><div class="col-6"><label class="form-label">Produktivitas (35%)</label><input type="number" class="form-control" id="kpiProd" min="0" max="100" placeholder="0–100" oninput="hitungRataKpiForm()"></div><div class="col-6"><label class="form-label">Kualitas Kerja (30%)</label><input type="number" class="form-control" id="kpiKualitas" min="0" max="100" placeholder="0–100" oninput="hitungRataKpiForm()"></div><div class="col-6"><label class="form-label">Sikap / Kerja Sama (20%)</label><input type="number" class="form-control" id="kpiSikap" min="0" max="100" placeholder="0–100" oninput="hitungRataKpiForm()"></div><div class="col-6"><label class="form-label">K3 &amp; SOP (15%)</label><input type="number" class="form-control" id="kpiK3" min="0" max="100" placeholder="0–100" oninput="hitungRataKpiForm()"></div></div><div class="mb-2"><label class="form-label">Catatan / Apresiasi Atasan</label><input class="form-control" id="kpiCatatan" placeholder="cth: Mencapai target produksi 105% tanpa reject"></div>
       </div>
       <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="simpanKinerja()"><i class="bi bi-save me-1"></i> Simpan Penilaian</button></div>
     </div>
@@ -2498,6 +2492,7 @@ const MENU_CATALOG = [
   { id:'kinerja', label:'Dasbor Kinerja Karyawan', icon:'bi-trophy-fill', group:'Utama' },
   { id:'idcard', label:'Cetak ID Card', icon:'bi-person-vcard', group:'Kepegawaian', render:()=>renderIdCard() },
   { id:'absensi', label:'Kehadiran & Absensi', icon:'bi-fingerprint', group:'Kepegawaian' },
+  { id:'alurotor', label:'Alur Otorisasi Dept', icon:'bi-diagram-3', group:'Administrasi', render:() => renderAlurOtor() },
   { id:'klinik', label:'Verifikasi Sakit (Klinik)', icon:'bi-heart-pulse', group:'Kepegawaian' },
   { id:'kesehatan', label:'Administrasi Kesehatan (SDL/SDP)', icon:'bi-clipboard2-pulse', group:'Kepegawaian' },
   { id:'kesehatansaya', label:'Profil Kesehatan Saya', icon:'bi-heart-pulse-fill', group:'Layanan Saya' },
@@ -2609,6 +2604,7 @@ function lengkapiRoles(){
     isi('idcard',   {v:adm?1:0,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('pengumuman', {v:1,c:adm?1:0,e:adm?1:0,d:adm?1:0});
     isi('laporan', (sa || n === 'Admin HRD' || n === 'Klinik' || n === 'Absensi') ? {v:1,c:0,e:0,d:0} : Z());
+    isi('alurotor', adm ? {v:1,c:1,e:1,d:0} : Z());
     isi('klinik', adm ? {v:1,c:0,e:1,d:0} : Z());
   isi('kesehatan', n === 'Klinik' ? {v:1,c:1,e:1,d:1} : (n === 'Admin HRD' ? {v:1,c:0,e:0,d:0} : Z()));
   isi('kesehatansaya', (ess || n === 'Klinik') ? {v:1,c:1,e:1,d:0} : Z());
@@ -3236,8 +3232,8 @@ function renderApprovalBadgesCell(c){
   if (Array.isArray(c.approvalFlow) && c.approvalFlow.length){
     const flow = c.approvalFlow;
     const fmt = st => `<div class="mb-1"><b>${esc(st.label)}</b>: <span class="step-pill ${st.status==='Disetujui'?'done':st.status==='Ditolak'?'rej':'wait'}">${esc(st.status)}</span>${st.by?`<div class="small text-muted">${esc(st.by)} (${tglID(st.at)})</div>`:''}</div>`;
-    const first = flow.filter(st=>['karu','kasi'].includes(st.key));
-    const last = flow.filter(st=>['kabag','management'].includes(st.key));
+    const first = flow.filter(st=>['pengawas','karu','kasi'].includes(st.key));
+    const last = flow.filter(st=>['kabag','manager','direktur','management'].includes(st.key));
     return {pill1:first.length?first.map(fmt).join(''):'<span class="text-muted small">Tidak diperlukan</span>',pill2:last.map(fmt).join('')};
   }
   const k1 = c.appKasi || 'Menunggu';
@@ -3281,9 +3277,9 @@ function renderCutiSayaPage(){
   const banner = document.getElementById('bannerApprovalAtasan');
   const tabBadge = document.getElementById('tabApprovalBadge');
 
-  if (prof.isKaru || prof.isKasi || prof.isKabag || prof.isManagement){
+  if (prof.isApprover){
     navApp.style.display = '';
-    const levelTxt = [prof.isKaru?'Kepala Regu':'',prof.isKasi?'Kepala Seksi':'',prof.isKabag?'Kepala Bagian':'',prof.isManagement?'Management':''].filter(Boolean).join(' & ');
+    const levelTxt = [LVL[KEYS[(prof.level||0)-1]]||'Approval'].filter(Boolean).join(' & ');
     const scopeTxt = `${levelTxt || 'Approval Cuti'} • ${prof.dept || 'Semua Dept'}${prof.bagian && !prof.isKabag && !prof.isManagement ? ' / ' + prof.bagian : ''}`;
     document.getElementById('lblScopeApproval').textContent = scopeTxt;
 
@@ -3311,7 +3307,7 @@ function renderCutiSayaPage(){
     const { pill1, pill2 } = renderApprovalBadgesCell(c);
     const stCls = c.status === 'Disetujui' ? 'active' : (c.status === 'Ditolak' ? 'inactive' : 'pending');
     const firstStage = tahapApprovalAktif(c);
-    const canCancel = firstStage ? ['karu','kasi','kabag','management'].includes(firstStage.key) : c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
+    const canCancel = firstStage ? ['pengawas','karu','kasi','kabag','manager','direktur','management'].includes(firstStage.key) : c.status === 'Menunggu Kepala Seksi' && (c.appKasi || 'Menunggu') === 'Menunggu';
     return `<tr>
       <td>${tglID(c.tglAjuan)}</td>
       <td class="fw-semibold">${esc(c.jenis)}</td>
@@ -3330,7 +3326,7 @@ function renderCutiSayaPage(){
 
 function renderApprovalBagian(){
   const prof = getApprovalProfile(currentUser);
-  if (!prof.isKaru && !prof.isKasi && !prof.isKabag && !prof.isManagement) return;
+  if (!prof.isApprover) return;
 
   const mode = document.getElementById('filterApprovalStatus')?.value || 'pending';
   const kars = DB.get('karyawan', []);
@@ -3341,10 +3337,10 @@ function renderApprovalBagian(){
     const pemohon = kars.find(x => String(x.id) === String(c.karId)) || {};
     const cDept = c.dept || pemohon.dept || '';
     const cBagian = c.bagian || pemohon.bagian || '';
-    if (prof.dept && !prof.isManagement && cDept !== prof.dept) return false;
+    if (prof.dept && !prof.isDirektur && cDept !== prof.dept) return false;
     const activeStage = tahapApprovalAktif(c);
-    if (activeStage && ['karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
-    if (!activeStage && (prof.isKaru || prof.isKasi) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
+    if (activeStage && ['pengawas','karu','kasi'].includes(activeStage.key) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
+    if (!activeStage && (prof.isPengawas || prof.isKaru || prof.isKasi) && prof.bagian && cBagian && normTeks(prof.bagian) !== normTeks(cBagian)) return false;
     if (mode === 'pending') return pendingIds.has(String(c.id));
     return true;
   });
@@ -6326,7 +6322,7 @@ function simpanGantiPass(){
 
 function backupJSON(){
   const data = {};
-  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','poinNilai','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
+  ['karyawan','absensi','cuti','karir','depts','bagians','jabatans','users','roles','settings','jamKerja','jamShift','poinTingkat','poinTidakLengkap','poinNilai','alurDept','kinKetSetting','kinNotes','tema','kinerja','menuOrder','pengumuman','payroll_master','payroll_runs'].forEach(k => data[k] = DB.get(k, null));
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type:'application/json' }));
   a.download = `Backup_HRIS_${todayStr()}.json`; a.click();
@@ -6456,7 +6452,7 @@ function hitungSkorPeriode(mode, bulan){
   const basis = document.getElementById('kinBasis')?.value || 'gabungan';
   const perId = new Map();
   absAll.forEach(r => {
-    if (statusTidakDinilaiSkor(r.status) || !matchPeriode(r.tgl)) return;   // semua libur resmi/terjadwal dan cuti dikecualikan
+    if (statusTidakDinilaiSkor(r.status) || !matchPeriode(r.tgl) || (String(r.status).startsWith('Sakit') && r.klinik === 'sah')) return;   // semua libur resmi/terjadwal dan cuti dikecualikan
     const id = String(r.karId);
     if (!perId.has(id)) perId.set(id, []);
     perId.get(id).push(r);
@@ -6466,7 +6462,7 @@ function hitungSkorPeriode(mode, bulan){
   // Tidak membandingkan jumlah hari tercatat antarpegawai karena pola libur dapat berbeda.
 
   return perKar.map(({ a, abs }) => {
-    const kpis = kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
+    const kpis = (mode === 'hari' || mode === 'minggu') ? [] : kpiAll.filter(r => String(r.karId) === String(a.id) && matchPeriode(r.tgl));
     let hadirTepat = 0, telat = 0, cepat = 0, sakitIzin = 0, alpa = 0, cuti = 0, poin = 0, dinilai = 0, tdkLengkap = 0;
     const rincian = [];
     abs.forEach(r => {
@@ -6495,7 +6491,7 @@ function hitungSkorPeriode(mode, bulan){
     // Dengan demikian pola libur 1 hari atau 2 hari per minggu tidak mengurangi skor.
     const skorDisiplin = dinilai ? Math.round((poin / dinilai) * 10) / 10 : 0;
 
-    let nilaiKpi = 85;
+    let nilaiKpi = null;
     let catatanTerakhir = '';
     if (kpis.length > 0){
       const sum = kpis.reduce((s, x) => s + (+x.nilai || 0), 0);
@@ -6506,10 +6502,10 @@ function hitungSkorPeriode(mode, bulan){
 
     const adaData = dinilai > 0;
     const skorAkhir = !adaData ? 0 : basis === 'absensi' ? skorDisiplin
-      : Math.round(((skorDisiplin * PN.bobot + nilaiKpi * (100 - PN.bobot)) / 100) * 10) / 10;
+      : nilaiKpi == null ? skorDisiplin : Math.round(((skorDisiplin * PN.bobot + nilaiKpi * (100 - PN.bobot)) / 100) * 10) / 10;
 
     return { kar: a, basis, adaData, dinilai, totalHari, hadirTepat, telat, cepat, sakitIzin, alpa, cuti, tdkLengkap,
-      rincian, skorDisiplin, nilaiKpi, skorAkhir, hasActivity: totalHari > 0 || kpis.length > 0,
+      rincian, skorDisiplin, nilaiKpi, skorAkhir, belumDinilai: nilaiKpi == null, layakRanking: dinilai >= ({hari:1,minggu:3,bulan:10,semester:40}[mode] || 60), hasActivity: totalHari > 0 || kpis.length > 0,
       catatanTerakhir, jumlahPenilaian: kpis.length };
   }).sort((x, y) => (y.adaData - x.adaData) || (y.skorAkhir - x.skorAkhir) || (y.hadirTepat - x.hadirTepat)
     || (x.alpa - y.alpa) || (x.telat - y.telat) || (x.kar.nama || '').localeCompare(y.kar.nama || ''));
@@ -6575,7 +6571,7 @@ function htmlJadwalSaya(ks, bulan){
 // Peringkat karyawan terbaik: maksimal 3 orang pada setiap departemen.
 function top3PerDepartemen(items, deptScope){
   const scope = String(deptScope || '').trim().toLowerCase();
-  const eligible = (items || []).filter(x => x && x.adaData &&
+  const eligible = (items || []).filter(x => x && x.adaData && x.layakRanking &&
     (!scope || String(x.kar.dept || '').trim().toLowerCase() === scope));
   const groups = new Map();
   eligible.forEach(x => {
@@ -6762,7 +6758,7 @@ function renderKinerja(){
       <td><div>${esc(a.dept || '-')}</div><div class="small text-muted">${esc(a.bagian || a.jabatan || '-')}</div></td>
       <td class="text-center"><span class="fw-semibold">${item.hadirTepat}</span>/${item.totalHari} hr<div class="small text-muted">Telat ${item.telat} · Tdk Lengkap ${item.tdkLengkap} · Alpa ${item.alpa} · Cuti ${item.cuti}</div></td>
       <td class="text-center fw-bold text-primary">${item.skorDisiplin}</td>
-      <td class="text-center fw-bold text-success">${item.nilaiKpi} <small class="text-muted">(${item.jumlahPenilaian}x)</small></td>
+      <td class="text-center fw-bold text-success">${item.nilaiKpi ?? '<span class="badge-soft pending">belum</span>'} <small class="text-muted">(${item.jumlahPenilaian}x)</small></td>
       <td class="text-center"><button type="button" class="badge bg-dark fs-6 border-0 text-decoration-underline" onclick="bukaRincian('${a.id}',kinCtx.mode,kinCtx.bulan)" title="Lihat absensi">${item.adaData ? item.skorAkhir : '-'} <i class="bi bi-search"></i></button></td>
       <td><span class="badge-soft ${pred.cls}">${pred.label}</span></td>
       <td>${ketHtml(ket)}</td>
@@ -6967,7 +6963,7 @@ function isiCatatanPoin(){
     <div class="mt-1"><b>Skor = total poin harian ÷ jumlah hari yang dinilai</b> (rata-rata).<br>
     Hadir/Dinas Luar 100 · Sakit ${p.sakit} · Izin ${p.izin} · Alpa ${p.alpa} · Scan tidak lengkap ${getPoinTidakLengkap()}.<br>
     Terlambat/pulang cepat: 100 dikurangi poin bertingkat (atur di Setting Shift), minimal potong 10, nilai terendah 50.<br>
-    Cuti dan libur tidak dihitung. Gabungan: ${p.bobot}% absensi + ${100 - p.bobot}% KPI (KPI kosong = 85).<br>
+    Cuti dan libur tidak dihitung. Gabungan: ${p.bobot}% absensi + ${100 - p.bobot}% KPI (belum dinilai KPI = skor absensi saja; hari/minggu hanya absensi).<br>
     <b>Departemen terbaik:</b> ${pakaiPoin() ? 'jumlah skor seluruh karyawan ÷ jumlah karyawan yang dinilai' : 'total hari hadir ÷ total hari yang dinilai'}.<br>
     Contoh: 4 hari Hadir + 1 hari Izin = (400 + ${p.izin}) ÷ 5 = ${((400 + p.izin) / 5).toLocaleString('id-ID')}.</div></details>
     ${canAccess('kinerja','e') ? '<button type="button" class="btn btn-sm btn-outline-primary mt-2" onclick="aturPoin()"><i class="bi bi-sliders me-1"></i> Atur Nilai Poin</button>' : ''}`;
@@ -8234,5 +8230,198 @@ window.printSlipGaji = function(){
 })();
 </script>
 <div class="modal fade" id="modalEditProfil" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title"><i class="bi bi-person-gear me-2"></i>Edit Profil Saya</h5><button class="btn-close" data-bs-dismiss="modal"></button></div><div class="modal-body" id="modalEditProfilBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">Batal</button><button class="btn btn-primary-c" onclick="profilSimpanEdit()"><i class="bi bi-save me-1"></i>Simpan Perubahan</button></div></div></div></div>
-</body>
-</html>
+<script>
+// ===== ALUR OTORISASI PER DEPARTEMEN (jenjang: Operator < Pengawas < Kepala Regu < Kepala Seksi < Kepala Bagian < Manager < Direktur) + KPI v2 =====
+const KEYS = ['pengawas','karu','kasi','kabag','manager','direktur'];
+const LV = { pengawas:1, karu:2, kasi:3, kabag:4, manager:5, direktur:6 };
+const LVL = { pengawas:'Pengawas', karu:'Kepala Regu', kasi:'Kepala Seksi', kabag:'Kepala Bagian', manager:'Manager', direktur:'Direktur', management:'Management' };
+const JAB_URUT = ['Operator','Pengawas','Kepala Regu','Kepala Seksi','Kepala Bagian','Manager','Direktur'];
+const ALUR_DEF = { cuti:['pengawas','karu','kasi','kabag'], nilai:[...KEYS], pejabat:{} };
+let _tc = null; // cache sesaat agar perhitungan tidak membaca storage berulang
+const tc = () => _tc || (_tc = { alur: DB.get('alurDept', {}) || {}, kars: DB.get('karyawan', []), lv: new Map() }, setTimeout(() => _tc = null, 0), _tc);
+{ const _ds = DB.set; DB.set = function(k, ...a){ if (k === 'alurDept' || k === 'karyawan') _tc = null; return _ds.call(this, k, ...a); }; }
+function levelJabatan(j){
+  const t = String(j || '').toLowerCase();
+  if (/direktur|director|president|presiden/.test(t)) return 6;
+  if (/kepala bagian|\bkabag\b/.test(t)) return 4;
+  if (/manager|manajer/.test(t)) return 5;
+  if (/kepala seksi|\bkasi\b/.test(t)) return 3;
+  if (/kepala regu|\bkaru\b/.test(t)) return 2;
+  if (/pengawas/.test(t)) return 1;
+  return 0;
+}
+function getAlurDept(d){
+  const all = tc().alur, k = Object.keys(all).find(x => normTeks(x) === normTeks(d)), c = k ? { ...all[k] } : {};
+  if (k && !c.v3){ c.cuti = (c.cuti || []).filter(x => KEYS.includes(x)); c.nilai = [...new Set([...(c.nilai || []).filter(x => KEYS.includes(x)), 'pengawas', 'manager', 'direktur'])]; }
+  return { ...ALUR_DEF, ...c };
+}
+function levelKar(k){
+  const m = tc().lv, mk = String(k.id) + '|' + k.nip; if (m.has(mk)) return m.get(mk);
+  const ex = getAlurDept(k.dept).pejabat || {}; let lv = levelJabatan(k.jabatan); const jk = KEYS[lv - 1];
+  if (jk && (ex[jk] || []).length && !ex[jk].includes(String(k.nip))) lv = 0;
+  for (const key of [...KEYS].reverse()) if ((ex[key] || []).includes(String(k.nip))){ lv = LV[key]; break; }
+  m.set(mk, lv); return lv;
+}
+// Cakupan wilayah pejabat: Pengawas/Karu/Kasi per bagian, Kabag per departemen, Manager per departemen, Direktur seluruh perusahaan
+function cakupan(x, p, key){
+  const sd = normTeks(x.dept) === normTeks(p.dept);
+  if (['pengawas','karu','kasi'].includes(key)) return sd && (!p.bagian || normTeks(x.bagian) === normTeks(p.bagian));
+  if (key === 'kabag') return sd;
+  if (key === 'manager') return sd || !x.dept;
+  return true;
+}
+const adaPejabat = (p, key) => tc().kars.some(x => x.status === 'aktif' && String(x.id) !== String(p.id) && levelKar(x) === LV[key] && cakupan(x, p, key));
+function stepsUntukLevel(p, lv){
+  const al = getAlurDept(p.dept), ada = KEYS.filter(k => LV[k] > lv && adaPejabat(p, k));
+  let st = ada.filter(k => al.cuti.includes(k));
+  if (!st.length && ada.length) st = [ada[0]];   // pengaju tingkat atas: naik ke pejabat terdekat di atasnya
+  return st.length ? st.map(k => ({ key:k, label:LVL[k] })) : [{ key:'management', label:'Management' }];
+}
+function susunTahapApprovalCuti(p){ return stepsUntukLevel(p, levelKar(p)); }
+function getApprovalProfile(user){
+  const base = { isPengawas:false, isKaru:false, isKasi:false, isKabag:false, isManager:false, isDirektur:false, isManagement:false, isApprover:false, isAdmin:false, level:0, dept:'', bagian:'' };
+  if (!user) return base;
+  const isAdmin = ['Super Admin','Admin HRD'].includes(user.role);
+  const kar = (user.karyawanId != null ? tc().kars.find(x => String(x.id) === String(user.karyawanId)) : null) || karyawanSaya();
+  const role = String(user.role || '').toLowerCase();
+  let lv = kar ? levelKar(kar) : 0;
+  if (!lv) lv = Math.max(levelJabatan(role), /manajemen|management/.test(role) ? 5 : 0); // akun tanpa data karyawan: baca dari nama role
+  const p = { ...base, isAdmin, kar, level:lv, dept:(kar && kar.dept) || user.dept || '', bagian:(kar && kar.bagian) || user.bagian || '' };
+  p.isPengawas = lv === 1; p.isKaru = lv === 2; p.isKasi = lv === 3; p.isKabag = lv === 4; p.isManager = lv === 5; p.isDirektur = lv === 6;
+  p.isManagement = lv >= 5; p.isApprover = lv >= 1; return p;
+}
+function pejabatCocokDenganTahap(prof, tahap){ return tahap === 'management' ? prof.isManagement : LV[tahap] === prof.level; }
+function getPendingApprovalsForUser(user){
+  const prof = getApprovalProfile(user), all = DB.get('cuti', []);
+  if (prof.isAdmin) return all.filter(c => !['Disetujui','Ditolak'].includes(c.status));
+  if (!prof.isApprover) return [];
+  const kars = tc().kars, me = { dept:prof.dept, bagian:prof.bagian };
+  return all.filter(c => {
+    if (String(c.karId) === String(user.karyawanId)) return false;
+    const pem = kars.find(x => String(x.id) === String(c.karId)) || {}, pd = { dept:c.dept || pem.dept, bagian:c.bagian || pem.bagian }, active = tahapApprovalAktif(c);
+    if (!active) return normTeks(pd.dept) === normTeks(prof.dept) && (prof.isKasi && (c.appKasi || 'Menunggu') === 'Menunggu' || prof.isKabag && c.appKasi === 'Disetujui' && (c.appKabag || 'Menunggu') === 'Menunggu');
+    if (!pejabatCocokDenganTahap(prof, active.key)) return false;
+    return active.key === 'management' ? true : cakupan(me, pd, active.key);
+  });
+}
+function kpiTermasukKaryawan(k){ return !/\b(direktur|director|president|management)\b/.test(`${k?.jabatan || ''} ${k?.role || ''}`.toLowerCase()); }
+// Penilai = pejabat terdekat di atas karyawan yang diizinkan menilai pada alur departemennya
+function penilaiKey(p){ const al = getAlurDept(p.dept), lv = levelKar(p); return KEYS.find(k => LV[k] > lv && al.nilai.includes(k) && adaPejabat(p, k)) || null; }
+function kinScope(){
+  const pr = getApprovalProfile(currentUser), kars = tc().kars.filter(x => x.status === 'aktif' && kpiTermasukKaryawan(x));
+  if (pr.isAdmin) return kars; if (!pr.isApprover) return [];
+  const me = { dept:pr.dept, bagian:pr.bagian }, key = KEYS[pr.level - 1];
+  return kars.filter(x => String(x.id) !== String(pr.kar && pr.kar.id) && penilaiKey(x) === key && cakupan(me, x, key));
+}
+const KPI_NILAI = (p, q, s, k) => Math.round((p * .35 + q * .30 + s * .20 + k * .15) * 10) / 10;
+const kpiOK = v => Number.isFinite(v) && v >= 0 && v <= 100;
+let kpiEditId = null;
+function openKinerjaModal(karId, editId){
+  const sc = kinScope(); if (!sc.length) return toast('⛔ Anda tidak berwenang menilai karyawan.');
+  kpiEditId = editId || null; const r = editId ? DB.get('kinerja', []).find(x => x.id === editId) : null, set = (i, v) => document.getElementById(i).value = v ?? '';
+  set('kpiKarId', ''); document.getElementById('kpiKarId').innerHTML = sc.map(a => `<option value="${a.id}">${esc(a.nip)} — ${esc(a.nama)} (${esc(a.dept || '-')})</option>`).join('');
+  const kid = karId || (r && r.karId); if (kid) document.getElementById('kpiKarId').value = kid;
+  set('kpiTgl', r ? r.tgl : todayStr()); set('kpiProd', r?.produktivitas); set('kpiKualitas', r?.kualitas); set('kpiSikap', r?.sikap); set('kpiK3', r?.k3); set('kpiCatatan', r?.catatan || '');
+  hitungRataKpiForm(); bootstrap.Modal.getOrCreateInstance(document.getElementById('modalKinerja')).show();
+}
+function hitungRataKpiForm(){
+  const v = ['kpiProd','kpiKualitas','kpiSikap','kpiK3'].map(i => document.getElementById(i).value.trim());
+  document.getElementById('kpiNilai').value = v.some(x => x === '') ? '' : KPI_NILAI(...v.map(Number));
+}
+function kpiSimpanRec(a, bulan, tgl, p, q, s, k, catatan, sumber, editId){
+  const list = DB.get('kinerja', []);
+  let r = list.find(x => editId ? x.id === editId : (String(x.karId) === String(a.id) && String(x.tgl).slice(0, 7) === bulan)); const baru = !r;
+  if (baru){ r = { id: uid() }; list.unshift(r); }
+  Object.assign(r, { karId:a.id, nip:a.nip, nama:a.nama, dept:a.dept, tgl, produktivitas:p, kualitas:q, sikap:s, k3:k, bobot:{ produktivitas:35, kualitas:30, sikap:20, k3:15 }, nilai:KPI_NILAI(p, q, s, k), catatan, penilai:currentUser ? currentUser.nama : '-', sumber, ver:2 });
+  delete r.disiplin; DB.set('kinerja', list); return baru;
+}
+function simpanKinerja(){
+  const g = i => document.getElementById(i).value.trim(), karId = +g('kpiKarId'), tgl = g('kpiTgl');
+  const [p, q, s, k] = ['kpiProd','kpiKualitas','kpiSikap','kpiK3'].map(i => g(i) === '' ? NaN : +g(i));
+  if (!karId || !tgl) return alert('Karyawan dan tanggal wajib diisi.');
+  if (![p, q, s, k].every(kpiOK)) return alert('Semua indikator wajib diisi dengan angka 0–100.');
+  const a = kinScope().find(x => x.id === karId); if (!a) return alert('Anda tidak berwenang menilai karyawan ini.');
+  const baru = kpiSimpanRec(a, tgl.slice(0, 7), tgl, p, q, s, k, g('kpiCatatan'), 'form', kpiEditId);
+  addLog(baru ? 'Input Penilaian KPI' : 'Ubah Penilaian KPI', `${a.nama} (${tgl}) -> ${KPI_NILAI(p, q, s, k)}`);
+  bootstrap.Modal.getInstance(document.getElementById('modalKinerja')).hide(); renderKinerja();
+  toast(baru ? '✅ Penilaian tersimpan.' : '✅ Penilaian bulan ini diperbarui (1 penilaian per karyawan per bulan).');
+}
+function kinBolehUbah(r){ return getApprovalProfile(currentUser).isAdmin || (kinScope().some(x => String(x.id) === String(r.karId)) && r.penilai === currentUser.nama); }
+function hapusKpi(id){
+  const r = DB.get('kinerja', []).find(x => x.id === id); if (!r || !kinBolehUbah(r)) return toast('⛔ Tidak berwenang menghapus penilaian ini.');
+  if (!confirm(`Hapus penilaian KPI ${r.nama} (${String(r.tgl).slice(0, 7)})?`)) return;
+  DB.set('kinerja', DB.get('kinerja', []).filter(x => x.id !== id)); addLog('Hapus Penilaian KPI', `${r.nama} (${r.tgl})`); renderKinerja(); toast('🗑️ Penilaian dihapus.');
+}
+function kinRenderPenilai(){
+  const box = document.getElementById('kinPenilaiBox'), btn = document.getElementById('btnInputKpi'), sc = kinScope();
+  if (btn) btn.style.display = sc.length ? '' : 'none';
+  if (!box) return; if (!sc.length){ box.innerHTML = ''; return; }
+  const admin = getApprovalProfile(currentUser).isAdmin, bulan = (document.getElementById('kinBulan') || {}).value || todayStr().slice(0, 7);
+  const recs = DB.get('kinerja', []).filter(r => String(r.tgl).slice(0, 7) === bulan), per = new Map(recs.map(r => [String(r.karId), r]));
+  const aksi = r => `<button class="btn btn-sm btn-outline-primary" onclick="openKinerjaModal(${r.karId},${r.id})">Ubah</button> ${kinBolehUbah(r) ? `<button class="btn btn-sm btn-outline-danger" onclick="hapusKpi(${r.id})"><i class="bi bi-trash"></i></button>` : ''}`;
+  const baris = admin ? recs.map(r => `<tr><td>${esc(r.nama)}<div class="small text-muted">${esc(r.dept || '')}</div></td><td class="text-center fw-bold">${r.nilai}</td><td class="small">${esc(r.penilai || '-')} <span class="badge-soft info">${r.sumber || 'form'}</span></td><td class="text-end">${aksi(r)}</td></tr>`).join('')
+    : sc.map(a => { const r = per.get(String(a.id)); return `<tr><td>${esc(a.nama)}<div class="small text-muted">${esc(a.nip)} · ${esc(a.jabatan || '')} · ${esc(a.dept || '')}</div></td><td class="text-center">${r ? '<b>' + r.nilai + '</b>' : '<span class="badge-soft pending">Belum dinilai</span>'}</td><td class="small">${r ? esc(r.penilai || '-') : '-'}</td><td class="text-end">${r ? aksi(r) : `<button class="btn btn-sm btn-primary-c" onclick="openKinerjaModal(${a.id})">Nilai</button>`}</td></tr>`; }).join('');
+  box.innerHTML = `<div class="panel mb-3"><div class="panel-head d-flex flex-wrap justify-content-between gap-2"><h6><i class="bi bi-clipboard-check me-1"></i> ${admin ? 'Kelola Penilaian KPI' : 'Penilaian Bawahan'} — ${bulan}</h6><div><button class="btn btn-sm btn-outline-secondary" onclick="kpiTemplate()"><i class="bi bi-download me-1"></i> Template Excel</button> <button class="btn btn-sm btn-outline-success" onclick="kpiUpload()"><i class="bi bi-file-earmark-excel me-1"></i> Upload KPI Excel</button></div></div><div class="panel-body"><div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr><th>Karyawan</th><th class="text-center">Nilai KPI</th><th>Penilai</th><th></th></tr></thead><tbody>${baris || '<tr><td colspan="4" class="text-center text-muted py-3">Belum ada penilaian bulan ini.</td></tr>'}</tbody></table></div></div></div>`;
+}
+const _rk0 = renderKinerja;
+renderKinerja = function(){ const r = _rk0.apply(this, arguments); try { kinRenderPenilai(); } catch (e) { console.error(e); } return r; };
+
+// ---------- Template & upload Excel ----------
+function kpiTemplate(){
+  if (!window.XLSX) return toast('⚠️ Pustaka Excel belum termuat.');
+  const bulan = (document.getElementById('kinBulan') || {}).value || todayStr().slice(0, 7);
+  const rows = kinScope().map(a => ({ NIP:a.nip, Nama:a.nama, Departemen:a.dept || '', Bagian:a.bagian || '', Jabatan:a.jabatan || '', Bulan:bulan, Produktivitas:'', Kualitas:'', Sikap:'', K3_SOP:'', Catatan:'' }));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'KPI');
+  const info = ['PETUNJUK PENGISIAN TEMPLATE KPI','','1. Isi Produktivitas, Kualitas, Sikap, K3_SOP dengan angka 0–100 (keempatnya wajib).','2. Kolom Bulan berformat YYYY-MM (contoh 2026-12). Satu penilaian per karyawan per bulan; upload ulang MENGGANTI nilai bulan tersebut.','3. Jangan ubah kolom NIP. Kolom Nama s/d Jabatan hanya informasi.','4. Bobot: Produktivitas 35% · Kualitas 30% · Sikap/Kerja Sama 20% · K3 & SOP 15%. Nilai akhir dihitung otomatis.','5. Disiplin tidak dinilai di sini karena sudah dihitung dari absensi.','6. Hanya karyawan dalam kewenangan Anda yang dapat diunggah; baris lain ditolak.','7. Baris yang keempat nilainya kosong akan dilewati.'].map(t => [t]);
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(info), 'Petunjuk'); XLSX.writeFile(wb, `Template_KPI_${bulan}.xlsx`);
+}
+function kpiBulanX(v){ if (typeof v === 'number') v = new Date(Math.round((v - 25569) * 864e5) + 432e5).toISOString(); if (v instanceof Date) v = v.toISOString(); return String(v).trim().slice(0, 7); }
+function kpiUpload(){
+  if (!kinScope().length) return toast('⛔ Anda tidak berwenang menilai karyawan.');
+  const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.xlsx,.xls,.csv';
+  inp.onchange = async () => {
+    if (!inp.files[0]) return; if (!window.XLSX) return toast('⚠️ Pustaka Excel belum termuat.');
+    const wb = XLSX.read(await inp.files[0].arrayBuffer(), { type:'array' });
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval:'' }).map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k.toLowerCase().replace(/[^a-z0-9]/g, ''), v])));
+    const map = new Map(kinScope().map(a => [String(a.nip).trim(), a])), ok = [], err = [];
+    rows.forEach((r, i) => {
+      const raw = [r.produktivitas, r.kualitas, r.sikap, r.k3sop ?? r.k3]; if (raw.every(v => String(v).trim() === '')) return;
+      const nums = raw.map(v => String(v).trim() === '' ? NaN : +String(v).replace(',', '.')), a = map.get(String(r.nip).trim()), bulan = kpiBulanX(r.bulan);
+      if (!a) return err.push(`Baris ${i + 2}: NIP ${r.nip} tidak ada / di luar kewenangan`);
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(bulan)) return err.push(`Baris ${i + 2}: Bulan harus YYYY-MM`);
+      if (!nums.every(kpiOK)) return err.push(`Baris ${i + 2}: nilai harus angka 0–100`);
+      ok.push({ a, bulan, nums, cat:String(r.catatan || '') });
+    });
+    if (!ok.length) return alert('Tidak ada baris valid.\n' + err.slice(0, 10).join('\n'));
+    if (!confirm(`${ok.length} baris valid, ${err.length} ditolak.\n${err.slice(0, 8).join('\n')}\n\nSimpan? Nilai pada bulan yang sama akan diganti.`)) return;
+    let baru = 0; ok.forEach(o => { if (kpiSimpanRec(o.a, o.bulan, o.bulan + '-01', ...o.nums, o.cat, 'excel')) baru++; });
+    addLog('Upload KPI Excel', `${ok.length} baris (${baru} baru)`); renderKinerja(); toast(`✅ ${ok.length} penilaian diunggah (${baru} baru, ${ok.length - baru} diperbarui).`);
+  };
+  inp.click();
+}
+
+// ---------- Menu Alur Otorisasi per Departemen ----------
+function renderAlurOtor(){
+  const depts = DB.get('depts', []), kars = DB.get('karyawan', []).filter(x => x.status === 'aktif');
+  document.getElementById('alurBody').innerHTML = `<div class="alert alert-info small"><b>Jenjang jabatan (terbawah → teratas):</b><br>${JAB_URUT.join(' → ')}<br>Alur cuti mengikuti jenjang ini: pengajuan naik ke atasan di atas jabatan pemohon, <b>tahap tanpa pejabat otomatis dilewati</b>, dan pemohon tingkat atas (mis. Kepala Bagian) naik ke pejabat terdekat di atasnya. Penilai KPI adalah pejabat terdekat di atas karyawan yang dicentang “berwenang menilai”. “Pejabat khusus” dipakai bila jabatan di departemen tidak sesuai pola baku; bila kosong, pejabat dideteksi dari nama jabatan. Pengajuan cuti yang sudah berjalan tidak berubah alurnya.</div>` + depts.map((d, i) => {
+    const al = getAlurDept(d), ang = kars.filter(x => normTeks(x.dept) === normTeks(d));
+    const cb = (g, k) => `<label class="me-3 text-nowrap"><input type="checkbox" class="form-check-input me-1" data-d="${i}" data-g="${g}" value="${k}" ${al[g].includes(k) ? 'checked' : ''}>${LVL[k]}</label>`;
+    const sel = k => `<div class="col-md-4"><label class="small fw-semibold">${LVL[k]} (pejabat khusus)</label><select multiple size="3" class="form-select form-select-sm" data-d="${i}" data-g="pj" data-k="${k}">${ang.map(x => `<option value="${esc(x.nip)}" ${(al.pejabat[k] || []).includes(String(x.nip)) ? 'selected' : ''}>${esc(x.nama)} — ${esc(x.jabatan || '')}</option>`).join('')}</select><div class="small text-muted">Terdeteksi: ${esc(ang.filter(x => levelJabatan(x.jabatan) === LV[k]).map(x => x.nama).join(', ') || '-')}</div></div>`;
+    const prev = JAB_URUT.slice(0, 6).map((j, lv) => `<tr><td>${j}</td><td>${stepsUntukLevel({ id:-1, dept:d, bagian:'' }, lv).map(s => s.label).join(' → ')}</td></tr>`).join('');
+    return `<div class="panel mb-3"><div class="panel-head"><h6>${esc(d)} <span class="small text-muted">(${ang.length} karyawan)</span></h6></div><div class="panel-body">
+      <div class="mb-2"><b>Persetujuan cuti</b> (tahap yang dipakai): ${KEYS.map(k => cb('cuti', k)).join('')}</div>
+      <div class="mb-2"><b>Berwenang menilai KPI:</b> ${KEYS.map(k => cb('nilai', k)).join('')}</div>
+      <div class="row g-2">${KEYS.map(sel).join('')}</div>
+      <details class="mt-2"><summary class="small fw-semibold">Pratinjau alur cuti per jabatan pemohon (sesuai data saat ini)</summary><table class="table table-sm small mt-2 mb-0"><thead><tr><th>Pemohon</th><th>Alur persetujuan</th></tr></thead><tbody>${prev}</tbody></table></details>
+      <div class="text-end mt-2"><button class="btn btn-sm btn-primary-c" onclick="simpanAlur(${i})">Simpan Alur</button></div></div></div>`;
+  }).join('');
+}
+function simpanAlur(i){
+  const d = DB.get('depts', [])[i], q = s => [...document.querySelectorAll(`[data-d="${i}"]${s}`)];
+  const cuti = q('[data-g="cuti"]:checked').map(x => x.value), nilai = q('[data-g="nilai"]:checked').map(x => x.value);
+  if (!cuti.length) return toast('⚠️ Pilih minimal satu tahap persetujuan cuti.');
+  const pejabat = {}; q('[data-g="pj"]').forEach(s => pejabat[s.dataset.k] = [...s.selectedOptions].map(o => o.value));
+  const cfg = DB.get('alurDept', {}) || {}; cfg[d] = { cuti, nilai, pejabat, v3:true }; DB.set('alurDept', cfg); _tc = null;
+  addLog('Ubah Alur Otorisasi', `${d}: cuti ${cuti.join('>')} | nilai ${nilai.join(',')}`); toast(`✅ Alur ${d} disimpan.`); renderAlurOtor();
+}
+</script>
