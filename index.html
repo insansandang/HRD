@@ -1991,15 +1991,11 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 <div class="modal fade" id="modalKetKinerja" tabindex="-1">
   <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
     <div class="modal-content">
-      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-chat-square-text me-1"></i> Setting Keterangan Kinerja</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-header"><h5 class="modal-title"><i class="bi bi-chat-square-text me-1"></i> Setting Predikat &amp; Keterangan</h5><button class="btn-close" data-bs-dismiss="modal"></button></div>
       <div class="modal-body">
-        <div class="fw-bold mb-1">Ambang Keterangan Otomatis</div>
-        <div class="row g-2 align-items-center mb-2">
-          <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text">PERTAHANKAN ≥</span><input type="number" class="form-control" id="ketMinPertahankan" min="1" max="100"></div></div>
-          <div class="col-6 col-md-4"><div class="input-group input-group-sm"><span class="input-group-text">TINGKATKAN ≥</span><input type="number" class="form-control" id="ketMinTingkatkan" min="1" max="100"></div></div>
-          <div class="col-12 col-md-4 small text-muted">Di bawah itu: <b>PERBAIKI</b></div>
-        </div>
-        <button class="btn btn-sm btn-primary-c mb-3" onclick="simpanKetSetting()">Simpan Ambang</button>
+        <div class="fw-bold mb-1">Predikat &amp; Keterangan Otomatis</div>
+        <div id="ketAturan" class="mb-2"></div>
+        <button class="btn btn-sm btn-primary-c mb-3" onclick="simpanKetSetting()">Simpan Pengaturan</button>
         <hr>
         <div class="fw-bold mb-1">Note Khusus per Karyawan</div>
         <div class="small text-muted mb-2">Bila ada note untuk periodenya, note tampil sebagai keterangan menggantikan PERTAHANKAN / TINGKATKAN / PERBAIKI pada dasbor karyawan tersebut.</div>
@@ -6511,20 +6507,15 @@ function hitungSkorPeriode(mode, bulan){
     || (x.alpa - y.alpa) || (x.telat - y.telat) || (x.kar.nama || '').localeCompare(y.kar.nama || ''));
 }
 
+const PREDIKAT = [['Istimewa (A+)','active',92,'PERTAHANKAN'],['Sangat Baik (A)','active',85,'PERTAHANKAN'],['Baik (B)','info',75,'TINGKATKAN'],['Cukup (C)','pending',65,'TINGKATKAN'],['Perlu Pembinaan (D)','inactive',0,'PERBAIKI']];
+const KET_CLS = { PERTAHANKAN:'active', TINGKATKAN:'pending', PERBAIKI:'inactive' };
 function getPredikatKinerja(skor){
-  if (skor >= 92) return { label:'Istimewa (A+)', cls:'active' };
-  if (skor >= 85) return { label:'Sangat Baik (A)', cls:'active' };
-  if (skor >= 75) return { label:'Baik (B)', cls:'info' };
-  if (skor >= 65) return { label:'Cukup (C)', cls:'pending' };
-  return { label:'Perlu Pembinaan (D)', cls:'inactive' };
+  const c = getKetSetting(), i = PREDIKAT.findIndex((x, n) => n === 4 || skor >= c.min[n]);
+  return { label:PREDIKAT[i][0], cls:PREDIKAT[i][1], ket:c.ket[i] };
 }
-
-// ---- Keterangan kinerja: PERTAHANKAN / TINGKATKAN / PERBAIKI atau Note khusus (diatur admin) ----
-const BADGE_ABS = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'inactive', 'Libur':'info' };
-const kinerjaHanyaSaya = () => !!currentUser && (currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role));
 function getKetSetting(){
   const c = DB.get('kinKetSetting', {}) || {};
-  return { pertahankan: +c.pertahankan || 85, tingkatkan: +c.tingkatkan || 70 };
+  return { min: Array.isArray(c.min) ? c.min : PREDIKAT.slice(0, 4).map(x => x[2]), ket: Array.isArray(c.ket) ? c.ket : PREDIKAT.map(x => x[3]) };
 }
 function noteKinerja(karId, mode, bulan){
   const notes = (DB.get('kinNotes', []) || []).filter(n => String(n.karId) === String(karId));
@@ -6537,11 +6528,10 @@ function noteKinerja(karId, mode, bulan){
   return n ? n.teks : '';
 }
 function getKeteranganKinerja(item, mode, bulan){
-  const note = noteKinerja(item.kar.id, mode, bulan), c = getKetSetting();
+  const note = noteKinerja(item.kar.id, mode, bulan);
   if (!item.adaData) return { label:'BELUM ADA DATA', cls:'pending', note };
-  const b = item.skorAkhir >= c.pertahankan ? { label:'PERTAHANKAN', cls:'active' }
-          : item.skorAkhir >= c.tingkatkan ? { label:'TINGKATKAN', cls:'pending' } : { label:'PERBAIKI', cls:'inactive' };
-  return Object.assign(b, { note });
+  const label = getPredikatKinerja(item.skorAkhir).ket;   // keterangan mengikuti predikat
+  return { label, cls:KET_CLS[label], note };
 }
 const ketHtml = k => k.note
   ? `<div class="fw-bold small">📌 ${esc(k.note)}</div><div class="text-muted" style="font-size:10.5px">Sistem: ${k.label}</div>`
@@ -6797,8 +6787,9 @@ function renderNoteList(){
 function openKetKinerja(karId){
   if (!canAccess('kinerja', 'e')) { toast('⛔ Anda tidak memiliki hak mengatur keterangan.'); return; }
   const c = getKetSetting();
-  document.getElementById('ketMinPertahankan').value = c.pertahankan;
-  document.getElementById('ketMinTingkatkan').value = c.tingkatkan;
+  document.getElementById('ketAturan').innerHTML = PREDIKAT.map((x, i) => `<div class="row g-2 align-items-center mb-1"><div class="col-5 small fw-bold">${x[0]}</div>
+    <div class="col-3">${i < 4 ? `<input type="number" class="form-control form-control-sm" id="predMin${i}" value="${c.min[i]}" min="1" max="100" step="0.1" aria-label="Nilai minimal ${x[0]}">` : '<span class="small text-muted">sisanya</span>'}</div>
+    <div class="col-4"><select class="form-select form-select-sm" id="predKet${i}" aria-label="Keterangan ${x[0]}">${Object.keys(KET_CLS).map(k => `<option${k === c.ket[i] ? ' selected' : ''}>${k}</option>`).join('')}</select></div></div>`).join('');
   document.getElementById('ketKarId').innerHTML = DB.get('karyawan', []).filter(x => x.status === 'aktif').map(a => `<option value="${a.id}">${esc(a.nip)} — ${esc(a.nama)}</option>`).join('');
   if (karId) document.getElementById('ketKarId').value = karId;
   document.getElementById('ketPeriode').value = document.getElementById('kinBulan')?.value || todayStr().slice(0, 7);
@@ -6808,11 +6799,11 @@ function openKetKinerja(karId){
 }
 function simpanKetSetting(){
   if (!canAccess('kinerja', 'e')) return;
-  const p = +document.getElementById('ketMinPertahankan').value, t = +document.getElementById('ketMinTingkatkan').value;
-  if (!(p > 0 && p <= 100 && t > 0 && t < p)) { alert('Ambang tidak valid: TINGKATKAN harus lebih kecil dari PERTAHANKAN (1–100).'); return; }
-  DB.set('kinKetSetting', { pertahankan: p, tingkatkan: t });
-  addLog('Setting Keterangan Kinerja', `PERTAHANKAN ≥ ${p}, TINGKATKAN ≥ ${t}`);
-  toast('✅ Ambang keterangan disimpan.'); renderKinerja();
+  const min = [0,1,2,3].map(i => +document.getElementById('predMin' + i).value), ket = [0,1,2,3,4].map(i => document.getElementById('predKet' + i).value);
+  if (!min.every((v, i) => v > 0 && v <= 100 && (!i || v < min[i - 1]))) { alert('Nilai minimal harus 1–100 dan makin kecil dari A+ ke C.'); return; }
+  DB.set('kinKetSetting', { min, ket });
+  addLog('Setting Predikat & Keterangan', `Minimal ${min.join('/')} · ${ket.join('/')}`);
+  toast('✅ Pengaturan predikat disimpan.'); renderKinerja();
 }
 function simpanNoteKinerja(){
   if (!canAccess('kinerja', 'e')) return;
