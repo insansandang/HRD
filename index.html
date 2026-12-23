@@ -6571,7 +6571,7 @@ function htmlJadwalSaya(ks, bulan){
 // Peringkat karyawan terbaik: maksimal 3 orang pada setiap departemen.
 function top3PerDepartemen(items, deptScope){
   const scope = String(deptScope || '').trim().toLowerCase();
-  const eligible = (items || []).filter(x => x && x.adaData && x.layakRanking &&
+  const eligible = (items || []).filter(x => x && x.adaData && x.layakRanking && kpiTermasukKaryawan(x.kar) &&
     (!scope || String(x.kar.dept || '').trim().toLowerCase() === scope));
   const groups = new Map();
   eligible.forEach(x => {
@@ -7050,7 +7050,7 @@ function tampilPodium(tab, dept){
     ? `<select class="form-select form-select-sm mt-2" onchange="tampilPodium(${tab}, +this.value)">${p.groups.map((x, i) => `<option value="${i}"${i === bpDept ? ' selected' : ''}>${esc(x.dept)}</option>`).join('')}</select>`
     : `<div class="text-center fw-bold small text-primary mt-2">${g ? esc(g.dept) : ''}</div>`;
   document.getElementById('bestKaryawanCards').innerHTML = `
-    <div class="bp-tabs">${bpData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilPodium(${i})">${['Minggu Ini','Bulanan','Tahunan'][i]}</button>`).join('')}</div>
+    <div class="bp-tabs">${bpData.map((x, i) => `<button type="button" class="${i === tab ? 'on' : ''}" style="${i === tab ? 'background:' + x.accent : ''}" onclick="tampilPodium(${i})">${['Minggu Ini','Bulanan','Semester','Tahunan'][i]}</button>`).join('')}</div>
     ${pilihDept}
     <div class="bp-stage">${confetti}${kolom ? `<div class="bp-podium">${kolom}</div>` : '<div class="text-center text-white-50 small" style="padding-top:80px">Belum ada data penilaian.</div>'}</div>
     <div class="text-center small text-muted mt-1">${esc(p.periode)}</div>`;
@@ -7130,12 +7130,17 @@ function openBestKaryawanPopup(manual){
   const periods = [
     { badge:'TERBAIK MINGGU INI', periode:labelMingguIni(), accent:'#0284c7', bg:'linear-gradient(145deg,#ffffff,#e0f2fe)', groups:top3PerDepartemen(hitungSkorPeriode('minggu'), deptScope) },
     { badge:'TERBAIK BULANAN', periode:bulanNama, accent:'#d97706', bg:'linear-gradient(145deg,#ffffff,#fef3c7)', groups:top3PerDepartemen(hitungSkorPeriode('bulan', bulan), deptScope) },
+    { badge:'TERBAIK SEMESTER', periode:labelPeriodeKpi('semester', bulan), accent:'#7c3aed', bg:'linear-gradient(145deg,#ffffff,#ede9fe)', groups:top3PerDepartemen(hitungSkorPeriode('semester', bulan), deptScope) },
     { badge:'TERBAIK TAHUN INI', periode:tahunNama, accent:'#059669', bg:'linear-gradient(145deg,#ffffff,#d1fae5)', groups:top3PerDepartemen(hitungSkorPeriode('tahun', bulan), deptScope) }
   ];
 
   bpData = periods;
-  // buka tab pertama yang sudah ada datanya
-  tampilPodium(Math.max(0, periods.findIndex(p => p.groups.length)));
+  // ikuti periode & departemen yang sedang dipilih di dasbor, supaya sama dengan tabel
+  const modeDasbor = document.getElementById('kinPeriodeMode')?.value || 'bulan';
+  let tab = { hari:0, minggu:0, bulan:1, semester:2, tahun:3 }[modeDasbor] ?? 1;
+  if (!manual && !periods[tab].groups.length) tab = Math.max(0, periods.findIndex(p => p.groups.length));
+  const fDept = document.getElementById('kinDept')?.value || '';
+  tampilPodium(tab, Math.max(0, periods[tab].groups.findIndex(g => g.dept === fDept)));
 
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalBestKaryawan')).show();
 }
