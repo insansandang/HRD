@@ -6429,10 +6429,11 @@ function hitungSkorPeriode(mode, bulan){
   const bulanPrefix = bulan || today.slice(0, 7);
   const tahunPrefix = bulanPrefix.slice(0, 4);
 
+  const mingguData = mode === 'minggu' ? rentangMingguIni() : null;   // dihitung sekali saja, bukan per baris
   const matchPeriode = tgl => {
     if (!tgl) return false;
     if (mode === 'hari') return tgl === today;
-    if (mode === 'minggu') { const r = rentangMingguIni(); return String(tgl) >= r.mulai && String(tgl) <= r.akhir; }
+    if (mode === 'minggu') { const r = mingguData; return String(tgl) >= r.mulai && String(tgl) <= r.akhir; }
     if (mode === 'bulan') return String(tgl).startsWith(bulanPrefix);
     if (mode === 'semester') {
       const m = +bulanPrefix.slice(5, 7);
@@ -6531,7 +6532,7 @@ function hitungSkorPeriode(mode, bulan){
 // Urutan adil: nilai seri dibandingkan dengan persentase per hari, bukan jumlah hari
 function bandingAdil(a, b){
   const rasio = (x, v) => x.dinilai ? v / x.dinilai : 0;
-  const menit = x => rasio(x, x.rincian.reduce((n, r) => n + (+r.telat || 0) + (+r.cepat || 0), 0));
+  const menit = x => rasio(x, x.totalMenit ??= x.rincian.reduce((n, r) => n + (+r.telat || 0) + (+r.cepat || 0), 0));
   return (b.adaData - a.adaData) || (b.skorAkhir - a.skorAkhir)
     || (rasio(b, b.hadirTepat) - rasio(a, a.hadirTepat)) || (rasio(a, a.alpa) - rasio(b, b.alpa))
     || (menit(a) - menit(b)) || (b.dinilai - a.dinilai) || String(a.kar.nama || '').localeCompare(String(b.kar.nama || ''));
