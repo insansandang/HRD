@@ -3205,13 +3205,15 @@ function renderDashboard(){
   }).join('') : '<div class="p-4 text-center text-muted small">Tidak ada kontrak habis dalam 60 hari.</div>';
 
   const blnNow = new Date().getMonth() + 1;
-  const ultah = aktif.filter(a => a.tglLahir && +a.tglLahir.split('-')[1] === blnNow);
+  const ultah = aktif.filter(a => a.tglLahir && +a.tglLahir.split('-')[1] === blnNow)
+    .sort((a,b) => +a.tglLahir.split('-')[2] - +b.tglLahir.split('-')[2] || String(a.nama||'').localeCompare(String(b.nama||'')));
   document.getElementById('cntUltah').textContent = ultah.length;
   document.getElementById('listUltah').innerHTML = ultah.length ? ultah.map(a =>
     `<div class="d-flex justify-content-between align-items-center p-3 border-bottom"><div><div class="fw-bold small">${esc(a.nama)}</div><div class="text-muted" style="font-size:11px">${esc(a.dept)}</div></div><span class="badge-soft info">${tglPanjang(a.tglLahir)}</span></div>`
   ).join('') : '<div class="p-4 text-center text-muted small">Tidak ada ulang tahun bulan ini.</div>';
 
-  const anniv = aktif.filter(a => a.tglMasuk && +a.tglMasuk.split('-')[1] === blnNow);
+  const anniv = aktif.filter(a => a.tglMasuk && +a.tglMasuk.split('-')[1] === blnNow)
+    .sort((a,b) => +a.tglMasuk.split('-')[2] - +b.tglMasuk.split('-')[2] || String(a.nama||'').localeCompare(String(b.nama||'')));
   document.getElementById('cntAnniv').textContent = anniv.length;
   document.getElementById('listAnniv').innerHTML = anniv.length ? anniv.map(a =>
     `<div class="d-flex justify-content-between align-items-center p-3 border-bottom"><div><div class="fw-bold small">${esc(a.nama)}</div><div class="text-muted" style="font-size:11px">Masuk ${tglID(a.tglMasuk)}</div></div><span class="badge-soft active">${hitungMasaKerja(a.tglMasuk)}</span></div>`
@@ -6513,6 +6515,9 @@ function getPredikatKinerja(skor){
   const c = getKetSetting(), i = PREDIKAT.findIndex((x, n) => n === 4 || skor >= c.min[n]);
   return { label:PREDIKAT[i][0], cls:PREDIKAT[i][1], ket:c.ket[i] };
 }
+// ---- Keterangan kinerja: PERTAHANKAN / TINGKATKAN / PERBAIKI atau Note khusus (diatur admin) ----
+const BADGE_ABS = { 'Hadir':'active', 'Terlambat':'pending', 'Pulang Cepat':'pending', 'Telat & Pulang Cepat':'pending', 'Cuti':'info', 'Izin':'info', 'Sakit':'info', 'Alpa':'inactive', 'Dinas Luar':'active', 'Tidak Lengkap':'inactive', 'Libur':'info' };
+const kinerjaHanyaSaya = () => !!currentUser && (currentUser.type === 'karyawan' || ['Karyawan','Kepala Seksi','Kepala Bagian'].includes(currentUser.role));
 function getKetSetting(){
   const c = DB.get('kinKetSetting', {}) || {};
   return { min: Array.isArray(c.min) ? c.min : PREDIKAT.slice(0, 4).map(x => x[2]), ket: Array.isArray(c.ket) ? c.ket : PREDIKAT.map(x => x[3]) };
