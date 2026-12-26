@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.35.0';
+const APP_VER = '2.36.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -8522,14 +8522,15 @@ function simpanAlur(i){
 .btn{transition:box-shadow .2s,filter .2s,scale .2s}
 .btn:hover{scale:1.04;filter:brightness(1.06)}
 .btn-primary-c,.btn-login{background:linear-gradient(135deg,#EE8B73,#E0745E)!important;color:#fff!important;border:0!important;box-shadow:0 5px 0 #A84C39,0 12px 20px rgba(224,116,94,.35)!important}
-.stat-card{position:relative;overflow:visible!important;transform-style:preserve-3d;border:0!important;border-radius:20px!important;min-height:104px;padding-right:76px!important;background:linear-gradient(135deg,#1B6A62,#0F3D3A)!important;box-shadow:0 9px 0 #06211F,0 24px 32px rgba(15,61,58,.35)!important;margin-bottom:12px}
+.stat-card{position:relative;overflow:visible!important;transform-style:preserve-3d;border:0!important;border-radius:20px!important;min-height:104px;background:linear-gradient(135deg,#1B6A62,#0F3D3A)!important;box-shadow:0 9px 0 #06211F,0 24px 32px rgba(15,61,58,.35)!important;margin-bottom:12px}
 .stat-card.c2{background:linear-gradient(135deg,#FFC861,#F4B13B)!important;box-shadow:0 9px 0 #B87D17,0 24px 32px rgba(184,125,23,.35)!important}
 .stat-card.c3{background:linear-gradient(135deg,#EE8B73,#E0745E)!important;box-shadow:0 9px 0 #A84C39,0 24px 32px rgba(168,76,57,.35)!important}
 .stat-card.c4{background:linear-gradient(135deg,#FFF6E8,#F2E6D6)!important;box-shadow:0 9px 0 #C4AC89,0 24px 32px rgba(120,96,62,.3)!important}
 .stat-card .lbl,.stat-card .val{color:#fff!important;transform:translateZ(35px)}
 .stat-card.c2 .lbl,.stat-card.c2 .val,.stat-card.c4 .lbl,.stat-card.c4 .val{color:var(--f)!important}
-.stat-card .pop{position:absolute;right:-4px;top:-20px;width:80px;height:80px;pointer-events:none;transform:translateZ(60px);filter:drop-shadow(0 14px 9px rgba(0,0,0,.35));animation:apung 3.5s ease-in-out infinite}
-@keyframes apung{50%{translate:0 -8px}}
+.stat-card .ico{flex:0 0 52px;width:52px;height:52px;background:linear-gradient(145deg,#FFF7EA,#E8D5B9)!important;color:#0F3D3A!important;box-shadow:0 5px 0 rgba(0,0,0,.25),inset 0 2px 2px #fff!important;transform:translateZ(30px)}
+.stat-card .ico img{width:42px;height:42px;filter:drop-shadow(0 5px 3px rgba(0,0,0,.3))}
+.stat-card>div:not(.ico){min-width:0;overflow-wrap:anywhere}
 .stat-card:hover{scale:1.035}
 .panel,.info-box{position:relative;transition:box-shadow .25s,scale .25s}
 .panel:hover{box-shadow:0 18px 36px rgba(15,61,58,.18)!important}
@@ -8544,7 +8545,7 @@ function simpanAlur(i){
 #kur{position:fixed;left:0;top:0;width:22px;height:22px;margin:-11px;border:2px solid var(--t);border-radius:50%;pointer-events:none;z-index:99999;transition:width .2s,height .2s,margin .2s,background .2s;display:none}
 #kur.on{width:44px;height:44px;margin:-22px;background:rgba(244,177,59,.35);border-color:var(--g)}
 @media(hover:hover) and (pointer:fine){#kur{display:block}}
-@media(prefers-reduced-motion:reduce){.stat-card .pop{animation:none}.sr{opacity:1;translate:0}#kur{display:none}}
+@media(prefers-reduced-motion:reduce){.sr{opacity:1;translate:0}#kur{display:none}}
 @media print{#kur,#atas{display:none!important}}
 </style>
 <script>
@@ -8566,11 +8567,12 @@ function simpanAlur(i){
       img.onerror = () => img.replaceWith(i);
       box.append(img);
     });
-    document.querySelectorAll('.stat-card').forEach(c => {
-      if (c.querySelector('.pop')) return;
-      const t = c.textContent.toLowerCase();
-      const k = /cuti/.test(t) ? '1f334' : /hadir|absen/.test(t) ? '23f0' : /sakit|sehat/.test(t) ? '1fa7a' : /gaji|upah|rp/.test(t) ? '1f4b0' : /karyawan|orang/.test(t) ? '1f465' : /kontrak/.test(t) ? '1f4bc' : '1f4ca';
-      const img = gambar(k); img.className = 'pop'; img.onerror = () => img.remove(); c.append(img);
+    document.querySelectorAll('.stat-card .ico:not([data-3d])').forEach(box => {
+      box.dataset['3d'] = 1;
+      const i = box.querySelector('i'); if (!i) return;
+      const m = [['people','1f465'],['fingerprint','23f0'],['person-check','1f3c6'],['person','1f464'],['calendar','1f4c5'],['diagram','1f3e2'],['award','1f3c5'],['trophy','1f3c6'],['cash','1f4b0'],['wallet','1f45b'],['bank','1f3e6'],['receipt','1f9fe'],['shield','1f6e1-fe0f'],['hourglass','23f3'],['heart','1f493'],['clipboard','1f4cb']].find(x => i.className.includes(x[0]));
+      if (!m) return;
+      const img = gambar(m[1]); img.onerror = () => img.replaceWith(i); i.replaceWith(img);
     });
     if (io && halus) document.querySelectorAll('.panel:not([data-sr])').forEach(p => { p.dataset.sr = 1; p.classList.add('sr'); io.observe(p); });
   }
@@ -8601,5 +8603,37 @@ function simpanAlur(i){
     magnet = b;
     if (b){ const r = b.getBoundingClientRect(); gsap.to(b, { x:(e.clientX - r.left - r.width/2)*.3, y:(e.clientY - r.top - r.height/2)*.4, duration:.3 }); }
   });
+})();
+</script>
+
+<script>
+// v2.36.0: percepat Dasbor Kinerja
+(function(){
+  let baca = null; const skor = new Map();
+  ['setItem','removeItem'].forEach(n => { const f = Store[n]; if (f) Store[n] = function(...x){ skor.clear(); baca?.clear(); return f.apply(this, x); }; });
+  // selama menghitung, tiap data cukup dibaca & di-parse sekali
+  const get = DB.get;
+  DB.get = function(k, def){
+    if (!baca) return get.call(DB, k, def);
+    if (!baca.has(k)) baca.set(k, get.call(DB, k, null));
+    return baca.get(k) ?? def;
+  };
+  const sekaliBaca = f => { const luar = !baca; if (luar) baca = new Map(); try { return f(); } finally { if (luar) baca = null; } };
+  const hitung = hitungSkorPeriode;
+  hitungSkorPeriode = function(mode, bulan){
+    const key = [mode, bulan || '', todayStr(), document.getElementById('kinBasis')?.value || ''].join('|');
+    if (!skor.has(key)) skor.set(key, sekaliBaca(() => hitung(mode, bulan)));
+    return skor.get(key).slice();
+  };
+  const tampil = renderKinerja; let antre = 0;
+  renderKinerja = function(){
+    const el = document.getElementById('kinerjaHighlights');
+    if (el && !el.children.length) el.innerHTML = '<div class="col-12 text-center py-4"><div class="spinner-border"></div><div>Menghitung skor…</div></div>';
+    clearTimeout(antre);
+    antre = setTimeout(() => {
+      try { sekaliBaca(tampil); }
+      catch(e){ console.error(e); toast('⚠️ Dasbor kinerja gagal dimuat: ' + e.message); }
+    }, 60);
+  };
 })();
 </script>
