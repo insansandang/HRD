@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.44.0';
+const APP_VER = '2.45.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -3037,7 +3037,9 @@ function bootApp(){
 
   const pendingCnt = getPendingApprovalsForUser(currentUser).length;
   const firstMenu = orderedMenus(currentUser.role).find(m => canAccess(m.id, 'v'));
-  if (firstMenu) goPage(firstMenu.id);
+  const halPayroll = { 'Payroll Jabatan':'payroll_jabatan', 'Payroll Operator':'payroll_operator' }[currentUser.role];
+  const awalMenu = halPayroll && canAccess(halPayroll, 'v') ? halPayroll : firstMenu?.id;
+  if (awalMenu) goPage(awalMenu);
 
   // admin: akun karyawan dibuat/diselaraskan otomatis dari Data Profil Karyawan
   if (canAccess('users', 'c')) setTimeout(() => { try { syncUserKaryawan(true); } catch(e) {} }, 800);
@@ -5874,6 +5876,7 @@ function syncUserKaryawan(silent){
   return added;
 }
 
+const USR = { hal:0, tanda:'', kel:'', saring:null };
 function renderUsers(){
   const roles = Object.keys(DB.get('roles', DEFAULT_ROLES));
   const fRoleEl = document.getElementById('uFilterRole');
@@ -5882,16 +5885,21 @@ function renderUsers(){
   fRoleEl.value = curFilter;
 
   const q = (document.getElementById('uSearch').value || '').toLowerCase();
-  const users = DB.get('users', []).filter(u =>
+  const cocokSemua = DB.get('users', []).filter(u =>
     (!q || u.username.toLowerCase().includes(q) || u.nama.toLowerCase().includes(q)) &&
-    (!curFilter || u.role === curFilter)
+    (!curFilter || u.role === curFilter) && (!USR.saring || USR.saring(u.role))
   );
+  const tanda = [q, curFilter, USR.kel].join('|');
+  if (tanda !== USR.tanda){ USR.tanda = tanda; USR.hal = 0; }
+  const jmlHal = Math.max(1, Math.ceil(cocokSemua.length / 50));
+  USR.hal = Math.min(USR.hal, jmlHal - 1);
+  const users = cocokSemua.slice(USR.hal * 50, USR.hal * 50 + 50);
   const canE = canAccess('users','e'), canD = canAccess('users','d');
-  const kars = DB.get('karyawan', []);
+  const kars = new Map(DB.get('karyawan', []).map(x => [String(x.id), x]));
 
   document.getElementById('tblUsers').innerHTML = users.map(u => {
     const isSA = u.role === 'Super Admin';
-    const kar = u.karyawanId ? kars.find(x => String(x.id) === String(u.karyawanId)) : null;
+    const kar = u.karyawanId ? kars.get(String(u.karyawanId)) : null;
     const deptTxt = (kar && kar.dept) ? kar.dept : (u.dept || '');
     const bagTxt = (kar && kar.bagian) ? kar.bagian : (u.bagian || '');
     const scopeLabel = deptTxt ? `${esc(deptTxt)}${bagTxt ? ' · ' + esc(bagTxt) : ' (Semua Bagian)'}` : (u.type === 'karyawan' ? 'Karyawan (ESS)' : 'Semua Unit');
@@ -5910,6 +5918,12 @@ function renderUsers(){
       </td>
     </tr>`;
   }).join('');
+
+  const tbl = document.getElementById('tblUsers').closest('table');
+  let nav = document.getElementById('halUser');
+  if (!nav){ nav = document.createElement('div'); nav.id = 'halUser'; nav.className = 'd-flex align-items-center justify-content-between gap-2 my-2'; (tbl.closest('.table-responsive') || tbl).after(nav); }
+  nav.innerHTML = `<button type="button" class="btn btn-sm btn-outline-primary" data-h="-1"${USR.hal ? '' : ' disabled'}>Sebelumnya</button><span class="small">Halaman ${USR.hal + 1} dari ${jmlHal} · ${cocokSemua.length} akun</span><button type="button" class="btn btn-sm btn-outline-primary" data-h="1"${USR.hal < jmlHal - 1 ? '' : ' disabled'}>Berikutnya</button>`;
+  nav.onclick = e => { const t = e.target.closest('[data-h]'); if (t){ USR.hal += +t.dataset.h; renderUsers(); } };
 }
 
 function toggleUserScopeFields(){
@@ -8865,6 +8879,7 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
   let aktif = 'Karyawan';
   const users = renderUsers;
   renderUsers = function(){
+    USR.kel = aktif; USR.saring = role => cocok(aktif, role);
     users.apply(this, arguments);
     const tbody = document.getElementById('tblUsers'), peran = new Map(DB.get('users', []).map(u => [String(u.username), u.role]));
     let bar = document.getElementById('kelUser');
@@ -8872,7 +8887,6 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
     const hitung = k => [...peran.values()].filter(r => cocok(k, r)).length;
     bar.innerHTML = Object.keys(KEL).map((k,i) => `${i === 1 ? '<span class="vr"></span>' : ''}<button type="button" class="btn btn-sm ${k === aktif ? 'btn-primary' : 'btn-outline-primary'}" data-k="${k}">${k === 'Karyawan' ? 'Username Karyawan' : k} (${hitung(k)})</button>`).join('');
     bar.onclick = e => { const b = e.target.closest('[data-k]'); if (b){ aktif = b.dataset.k; renderUsers(); } };
-    [...tbody.rows].forEach(tr => { const u = tr.cells[0]?.textContent; tr.hidden = peran.has(u) && !cocok(aktif, peran.get(u)); });
   };
 })();
 </script>
@@ -8982,3 +8996,5 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
   goPage = function(id){ pergi.apply(this, arguments); if (id === ID && canAccess(ID)) gambar(); };
 })();
 </script>
+
+<style>/* v2.45.0 */ #sec-users .panel::after{display:none}#sec-users .panel{transition:none}</style>
