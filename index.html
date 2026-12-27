@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.42.0';
+const APP_VER = '2.44.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -8573,7 +8573,7 @@ function simpanAlur(i){
 <script>
 (function(){
   const URL3 = 'https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@1.1.0/assets/';
-  const IKON = {dashboard:'1f4ca',karyawan:'1f465',profilsaya:'1faaa',slipsaya:'1f4b5',cutisaya:'1f334',kinerja:'1f3c6',idcard:'1faaa',absensi:'23f0',alurotor:'1f500',klinik:'1fa7a',kesehatan:'1f3e5',kesehatansaya:'1f493',kesehatantim:'1f4cb',cuti:'1f4c5',karir:'1f4bc',payroll_jabatan:'1f4b0',payroll_operator:'1f9ee',master:'1f5c2-fe0f',users:'1f464',otoritas:'1f510',logs:'1f4dc',laporan:'1f4c8',pengumuman:'1f4e2',pengaturan:'2699-fe0f'};
+  const IKON = {payroll_skala:'1f4b5',payroll_dasbor:'1f4c8',payroll_laporan:'1f9fe',dashboard:'1f4ca',karyawan:'1f465',profilsaya:'1faaa',slipsaya:'1f4b5',cutisaya:'1f334',kinerja:'1f3c6',idcard:'1faaa',absensi:'23f0',alurotor:'1f500',klinik:'1fa7a',kesehatan:'1f3e5',kesehatansaya:'1f493',kesehatantim:'1f4cb',cuti:'1f4c5',karir:'1f4bc',payroll_jabatan:'1f4b0',payroll_operator:'1f9ee',master:'1f5c2-fe0f',users:'1f464',otoritas:'1f510',logs:'1f4dc',laporan:'1f4c8',pengumuman:'1f4e2',pengaturan:'2699-fe0f'};
   const gambar = k => { const i = new Image(); i.src = URL3 + k + '.webp'; i.alt = ''; return i; };
   const halus = !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const tikus = matchMedia('(hover:hover) and (pointer:fine)').matches;
@@ -8779,5 +8779,206 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
     const box = document.getElementById('sec-' + (group === 'operator' ? 'payroll_operator' : 'payroll_jabatan'));
     if (box) batasi(box);
   };
+})();
+</script>
+
+<script>
+// v2.43.0: dasbor & laporan payroll, kelompok user, hak akses payroll
+(function(){
+  MENU_CATALOG.push({ id:'payroll_dasbor', label:'Dasbor Payroll', icon:'bi-bar-chart-fill', group:'Payroll & Penggajian' },
+    { id:'payroll_laporan', label:'Laporan Payroll', icon:'bi-file-earmark-spreadsheet', group:'Payroll & Penggajian' });
+  const GRUP = { jabatan:'Kasir', operator:'Personalia' };
+  const boleh = () => Object.keys(GRUP).filter(g => canAccess('payroll_' + g, 'v'));
+  const akses = canAccess;
+  canAccess = function(id, aksi = 'v'){
+    if (id === 'payroll_dasbor' || id === 'payroll_laporan') return !!currentUser && boleh().length > 0;
+    if (currentUser && /^Payroll /.test(currentUser.role)){
+      if (id === 'karyawan') return aksi === 'v';
+      if (['absensi','cuti','karir','klinik','kesehatan','idcard'].includes(id)) return false;
+    }
+    return akses(id, aksi);
+  };
+  const acuan = document.getElementById('sec-laporan');
+  ['payroll_dasbor','payroll_laporan'].forEach(id => { const d = document.createElement('div'); d.className = 'section'; d.id = 'sec-' + id; acuan.after(d); });
+
+  const f = { periode:'', grup:'', status:'' };
+  const semua = () => DB.get('payroll_runs', []).filter(r => boleh().includes(r.group));
+  const tunj = r => (+r.tunjJab || 0) + (+r.tunjTetap || 0);
+  const tambah = r => (+r.upahLembur || 0) + (+r.bonus || 0);
+  const potong = r => (+r.potAbsen || 0) + (+r.potBpjs || 0) + (+r.potPph || 0) + (+r.potLain || 0);
+  const jumlah = (a, k) => a.reduce((n, r) => n + (+k(r) || 0), 0);
+  const bersih = a => jumlah(a, r => r.gajiBersih);
+  const tabel = (kepala, baris) => `<div class="table-responsive" style="max-height:420px;overflow:auto"><table class="table table-sm align-middle"><thead><tr>${kepala.map(k => `<th>${k}</th>`).join('')}</tr></thead><tbody>${baris || `<tr><td colspan="${kepala.length}" class="text-center text-muted">Tidak ada data</td></tr>`}</tbody></table></div>`;
+  const pilih = (k, label, opsi) => `<div class="col-12 col-md-4"><label class="small fw-bold">${label}<select class="form-select" data-f="${k}">${opsi.map(([v,t]) => `<option value="${esc(v)}"${f[k] === v ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></label></div>`;
+
+  function gambar(id){
+    const box = document.getElementById('sec-' + id), runs = semua();
+    const periode = [...new Set(runs.map(r => r.periode).filter(Boolean))].sort().reverse();
+    if (!periode.includes(f.periode)) f.periode = periode[0] || todayStr().slice(0,7);
+    if (f.grup && !boleh().includes(f.grup)) f.grup = '';
+    const data = runs.filter(r => r.periode === f.periode && (!f.grup || r.group === f.grup)
+      && (!f.status || !!r.authorized === (f.status === 'ya'))).sort((a,b) => String(a.nama).localeCompare(String(b.nama),'id'));
+    const laporan = id === 'payroll_laporan';
+    let html = `<div class="panel p-3 mb-3"><div class="row g-2">${pilih('periode','Periode',(periode.length ? periode : [f.periode]).map(p => [p, formatPeriodeLabel(p)]))}${pilih('grup','Payroll',[['','Semua'],...boleh().map(g => [g, GRUP[g]])])}${pilih('status','Status',[['','Semua'],['ya','Terotorisasi'],['tidak','Draft']])}</div></div>`;
+    if (!laporan){
+      const kartu = (l, v, c, i) => `<div class="col-6 col-md-3"><div class="stat-card ${c}"><div class="ico"><i class="bi ${i}"></i></div><div><div class="lbl">${l}</div><div class="val" style="font-size:18px">${v}</div></div></div></div>`;
+      html += `<div class="row g-3 mb-3">${kartu('Karyawan Digaji', data.length, '', 'bi-people-fill')}${kartu('Total Gaji Bersih', rp(bersih(data)), 'c2', 'bi-cash-coin')}${kartu('Terotorisasi', data.filter(r => r.authorized).length, 'c3', 'bi-shield-check')}${kartu('Draft', data.filter(r => !r.authorized).length, 'c4', 'bi-hourglass-split')}</div>`;
+      const dept = [...new Set(data.map(r => r.dept || '-'))].map(d => { const a = data.filter(r => (r.dept || '-') === d); return [d, a.length, bersih(a)]; }).sort((a,b) => b[2] - a[2]);
+      const tren = periode.slice(0,6).reverse().map(p => [p, bersih(runs.filter(r => r.periode === p && (!f.grup || r.group === f.grup)))]);
+      const maks = Math.max(1, ...tren.map(t => t[1]));
+      html += `<div class="panel p-3 mb-3"><h6 class="fw-bold">Tren 6 periode terakhir</h6>${tren.map(([p,n]) => `<div class="small mt-2 d-flex justify-content-between"><span>${formatPeriodeLabel(p)}</span><b>${rp(n)}</b></div><div style="height:12px;border-radius:8px;width:${n / maks * 100}%;background:linear-gradient(90deg,#0F3D3A,#F4B13B)"></div>`).join('')}</div>
+        <div class="panel p-3"><h6 class="fw-bold">Per departemen</h6>${tabel(['Departemen','Karyawan','Total Gaji Bersih'], dept.map(d => `<tr><td>${esc(d[0])}</td><td>${d[1]}</td><td>${rp(d[2])}</td></tr>`).join(''))}</div>`;
+    } else {
+      const kars = new Map(DB.get('karyawan', []).map(a => [String(a.id), a]));
+      const kepala = ['No','NIP','Nama','Departemen','Jabatan','Payroll','Gaji Pokok','Tunjangan','Lembur & Bonus','Potongan','Gaji Bersih','Rekening','Status'];
+      const baris = data.map((r,i) => { const a = kars.get(String(r.karId)) || {}; return [i+1, r.nip || '', r.nama || '', r.dept || '', r.jabatan || '', GRUP[r.group], +r.gapok || 0, tunj(r), tambah(r), potong(r), +r.gajiBersih || 0, `${a.bank || ''} ${a.rek || ''}`.trim(), r.authorized ? 'Terotorisasi' : 'Draft']; });
+      const total = ['', '', 'TOTAL', '', '', '', jumlah(data, r => r.gapok), jumlah(data, tunj), jumlah(data, tambah), jumlah(data, potong), bersih(data), '', ''];
+      const tr = b => `<tr>${b.map((v,i) => `<td>${i >= 6 && i <= 10 ? rp(v) : esc(v)}</td>`).join('')}</tr>`;
+      const isi = baris.map(tr).join('') + (baris.length ? tr(total).replace('<tr>','<tr class="fw-bold">') : '');
+      html += `<div class="panel p-3"><div class="d-flex gap-2 mb-2"><button type="button" class="btn btn-primary-c" data-x="xls"><i class="bi bi-file-earmark-excel me-1"></i>Export Excel</button><button type="button" class="btn btn-outline-danger" data-x="pdf"><i class="bi bi-file-earmark-pdf me-1"></i>PDF</button></div>${tabel(kepala, isi)}</div>`;
+      box.ekspor = jenis => {
+        if (!baris.length) return toast('Tidak ada data pada periode ini.');
+        const judul = `Laporan Payroll ${f.grup ? GRUP[f.grup] : boleh().map(g => GRUP[g]).join(' & ')} - ${formatPeriodeLabel(f.periode)}`;
+        if (jenis === 'xls'){
+          if (!window.XLSX) return toast('Pustaka Excel belum selesai dimuat, coba lagi.');
+          const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([[judul], [], kepala, ...baris, total]), 'Payroll');
+          XLSX.writeFile(wb, `Laporan_Payroll_${f.periode}.xlsx`);
+        } else {
+          const w = window.open('', '_blank'); if (!w) return toast('Izinkan pop-up untuk membuat PDF.');
+          w.document.write(`<title>${esc(judul)}</title><style>@page{size:A4 landscape;margin:10mm}body{font:10px Arial}table{width:100%;border-collapse:collapse}th,td{border:1px solid #888;padding:3px}th{background:#F2E6D6}</style><h3>${esc(judul)}</h3><table><thead><tr>${kepala.map(k => `<th>${esc(k)}</th>`).join('')}</tr></thead><tbody>${isi}</tbody></table>`);
+          w.document.close(); w.focus(); setTimeout(() => w.print(), 400);
+        }
+      };
+    }
+    box.innerHTML = html;
+    box.onchange = e => { const k = e.target.dataset.f; if (k){ f[k] = e.target.value; gambar(id); } };
+    box.onclick = e => { const b = e.target.closest('[data-x]'); if (b) box.ekspor(b.dataset.x); };
+  }
+
+  const pergi = goPage;
+  goPage = function(id){ pergi.apply(this, arguments); if (/^payroll_(dasbor|laporan)$/.test(id) && canAccess(id)) gambar(id); };
+
+  // Setting User: dua kelompok
+  const KEL = { 'Karyawan':['Karyawan','Kepala Seksi','Kepala Bagian'], 'Semua Admin & Unit':null, 'Admin':[], 'Pengupahan':['Payroll Jabatan','Payroll Operator'], 'Absensi':['Absensi'], 'Kepegawaian':['Admin HRD'], 'Klinik':['Klinik'] };
+  const lain = Object.entries(KEL).filter(([k]) => k !== 'Admin').flatMap(([,v]) => v || []);
+  const cocok = (k, role) => k === 'Semua Admin & Unit' ? !KEL.Karyawan.includes(role) : k === 'Admin' ? !lain.includes(role) : KEL[k].includes(role);
+  let aktif = 'Karyawan';
+  const users = renderUsers;
+  renderUsers = function(){
+    users.apply(this, arguments);
+    const tbody = document.getElementById('tblUsers'), peran = new Map(DB.get('users', []).map(u => [String(u.username), u.role]));
+    let bar = document.getElementById('kelUser');
+    if (!bar){ bar = document.createElement('div'); bar.id = 'kelUser'; bar.className = 'd-flex flex-wrap gap-2 mb-2'; const t = tbody.closest('table'); (t.closest('.table-responsive') || t).before(bar); }
+    const hitung = k => [...peran.values()].filter(r => cocok(k, r)).length;
+    bar.innerHTML = Object.keys(KEL).map((k,i) => `${i === 1 ? '<span class="vr"></span>' : ''}<button type="button" class="btn btn-sm ${k === aktif ? 'btn-primary' : 'btn-outline-primary'}" data-k="${k}">${k === 'Karyawan' ? 'Username Karyawan' : k} (${hitung(k)})</button>`).join('');
+    bar.onclick = e => { const b = e.target.closest('[data-k]'); if (b){ aktif = b.dataset.k; renderUsers(); } };
+    [...tbody.rows].forEach(tr => { const u = tr.cells[0]?.textContent; tr.hidden = peran.has(u) && !cocok(aktif, peran.get(u)); });
+  };
+})();
+</script>
+
+<script>
+// v2.44.0: skala upah per tahun per jabatan + hitung lembur
+(function(){
+  const ID = 'payroll_skala';
+  MENU_CATALOG.push({ id:ID, label:'Skala Upah & Lembur', icon:'bi-calculator', group:'Payroll & Penggajian' });
+  const boleh = () => ['jabatan','operator'].filter(g => canAccess('payroll_' + g, 'v'));
+  const akses = canAccess;
+  canAccess = (id, aksi = 'v') => id === ID ? !!currentUser && boleh().length > 0 : akses(id, aksi);
+  const sec = document.createElement('div'); sec.className = 'section'; sec.id = 'sec-' + ID; document.getElementById('sec-laporan').after(sec);
+
+  const KOL = [['gapok','Gaji Pokok'],['masa','Tunj. Masa Kerja / tahun'],['jab','Tunj. Jabatan'],['fot','F.O.T'],['hadir','Premi Hadir / hari'],['malam','Premi Malam / malam']];
+  const berFot = j => /(kepala|ka\.?)\s*(seksi|bagian|sie|bag)\b|\b(kasi|kasie|kabag)\b/i.test(j || '');
+  const f = { tahun: todayStr().slice(0,4), periode: todayStr().slice(0,7), kar:'', pola:'6' };
+  const orang = () => { const m = new Map(); boleh().forEach(g => getPayrollEmployeesByGroup(g).forEach(a => m.set(String(a.id), a))); return [...m.values()].sort((a,b) => String(a.nama).localeCompare(String(b.nama),'id')); };
+  const faktor = (jenis, jam) => {
+    let total = 0;
+    for (let i = 1; i <= Math.ceil(jam); i++){
+      const bagian = Math.min(1, jam - i + 1);
+      const batas = jenis === 'pendek' ? 5 : f.pola === '6' ? 7 : 8;
+      total += bagian * (jenis === 'kerja' ? (i === 1 ? 1.5 : 2) : i <= batas ? 2 : i === batas + 1 ? 3 : 4);
+    }
+    return total;
+  };
+  const angka = (nama, v, lain = '') => `<input type="number" min="0" class="form-control form-control-sm" data-n="${nama}" value="${v || ''}" ${lain}>`;
+
+  function gambar(){
+    const kars = orang(), skala = DB.get('skala_upah', {}), th = skala[f.tahun] || {};
+    const jabatan = [...new Set(kars.map(a => a.jabatan || '-'))].sort();
+    const ubah = boleh().some(g => canAccess('payroll_' + g, 'e'));
+    if (!kars.some(a => String(a.id) === f.kar)) f.kar = String(kars[0]?.id || '');
+    sec.innerHTML = `<div class="panel p-3 mb-3"><h6 class="fw-bold">Skala Upah Tahun</h6>
+      <div class="d-flex flex-wrap gap-2 align-items-center mb-2">${angka('tahun', f.tahun, 'style="width:100px" aria-label="Tahun"')}
+      ${ubah ? `<span class="small">Kenaikan %</span>${angka('naik', '', 'style="width:80px" aria-label="Persen kenaikan"')}<button type="button" class="btn btn-sm btn-outline-primary" data-x="salin">Salin dari ${f.tahun - 1}</button><button type="button" class="btn btn-sm btn-primary-c" data-x="simpan">Simpan Skala</button>` : ''}</div>
+      <div class="table-responsive" style="max-height:380px;overflow:auto"><table class="table table-sm align-middle"><thead><tr><th>Jabatan</th>${KOL.map(k => `<th style="min-width:130px">${k[1]}</th>`).join('')}</tr></thead><tbody>
+      ${jabatan.map(j => `<tr data-j="${esc(j)}"><td class="fw-bold">${esc(j)}</td>${KOL.map(([k]) => `<td>${k === 'fot' && !berFot(j) ? '<span class="text-muted">-</span>' : angka(k, th[j]?.[k], ubah ? '' : 'disabled')}</td>`).join('')}</tr>`).join('')}</tbody></table></div></div>
+      <div class="panel p-3"><h6 class="fw-bold">Hitung Upah &amp; Lembur</h6><div class="row g-2">
+      <div class="col-12 col-md-5"><label class="small">Karyawan<select class="form-select" data-n="kar">${kars.map(a => `<option value="${a.id}"${String(a.id) === f.kar ? ' selected' : ''}>${esc(a.nama)} — ${esc(a.jabatan || '-')}</option>`).join('')}</select></label></div>
+      <div class="col-6 col-md-3"><label class="small">Periode<input type="month" class="form-control" data-n="periode" value="${f.periode}"></label></div>
+      <div class="col-6 col-md-4"><label class="small">Pola kerja<select class="form-select" data-n="pola"><option value="6"${f.pola === '6' ? ' selected' : ''}>6 hari kerja</option><option value="5"${f.pola === '5' ? ' selected' : ''}>5 hari kerja</option></select></label></div></div>
+      <div class="hasil mt-2"></div></div>`;
+    rinci();
+  }
+
+  function rinci(){
+    const box = sec.querySelector('.hasil'), a = orang().find(x => String(x.id) === f.kar);
+    if (!a){ box.textContent = 'Belum ada karyawan.'; return; }
+    const th = f.periode.slice(0,4), s = DB.get('skala_upah', {})[th]?.[a.jabatan || '-'];
+    if (!s){ box.innerHTML = `<div class="alert alert-warning mb-0">Skala upah ${esc(th)} untuk jabatan ini belum diisi.</div>`; return; }
+    const kunci = f.kar + '|' + f.periode, d = DB.get('upah_input', {})[kunci] || {}, khusus = +DB.get('upah_khusus', {})[f.kar]?.[th] || 0;
+    const abs = DB.get('absensi', []).filter(r => String(r.karId) === f.kar && String(r.tgl).startsWith(f.periode) && r.jamIn && !statusTidakDinilaiSkor(r.status));
+    const hari = d.hari ?? abs.length, malam = d.malam ?? abs.filter(r => absEfektif(r, a).sh === 'malam').length;
+    const masuk = new Date(a.tglMasuk), [y, m] = f.periode.split('-').map(Number);
+    const masaTh = a.tglMasuk ? Math.max(0, Math.floor(((y - masuk.getFullYear()) * 12 + m - 1 - masuk.getMonth()) / 12)) : 0;
+    const fot = berFot(a.jabatan) ? +s.fot || 0 : 0;
+    const tetap = (+s.gapok || 0) + masaTh * (+s.masa || 0) + (+s.jab || 0) + khusus;
+    const premiH = hari * (+s.hadir || 0), premiM = malam * (+s.malam || 0);
+    const dasar = Math.max(tetap, .75 * (tetap + premiH + premiM)), sejam = dasar / 173;
+    const jam = d.lembur || [];
+    const lembur = berFot(a.jabatan) ? 0 : jam.reduce((n, l) => n + faktor(l.jenis, l.jam) * sejam, 0);
+    const baris = [['Gaji Pokok', +s.gapok || 0], [`Tunj. Masa Kerja (${masaTh} th)`, masaTh * (+s.masa || 0)], ['Tunj. Khusus', khusus], ['Tunj. Jabatan', +s.jab || 0], ['F.O.T', fot], [`Premi Hadir (${hari} hari)`, premiH], [`Premi Malam (${malam} malam)`, premiM], ['Upah Lembur', lembur]];
+    box.innerHTML = `<div class="row g-2 mb-2"><div class="col-4"><label class="small">Tunj. Khusus ${th}${angka('khusus', khusus)}</label></div><div class="col-4"><label class="small">Hari hadir${angka('hari', hari)}</label></div><div class="col-4"><label class="small">Malam${angka('malam_n', malam)}</label></div></div>
+      ${berFot(a.jabatan) ? '<div class="small text-muted mb-2">Jabatan ini memakai F.O.T, lembur per jam tidak dihitung.</div>' : `<div class="d-flex flex-wrap gap-2 mb-2"><input type="date" class="form-control form-control-sm w-auto" data-n="tgl" min="${f.periode}-01" max="${f.periode}-31" aria-label="Tanggal lembur"><select class="form-select form-select-sm w-auto" data-n="jenis" aria-label="Jenis hari"><option value="kerja">Hari kerja</option><option value="libur">Libur / istirahat</option>${f.pola === '6' ? '<option value="pendek">Libur di hari kerja terpendek</option>' : ''}</select>${angka('jam', '', 'style="width:80px" step="0.5" placeholder="Jam" aria-label="Jam lembur"')}<button type="button" class="btn btn-sm btn-outline-primary" data-x="tambah">Tambah Lembur</button></div>
+      <div class="small mb-2">Upah sejam: <b>${rp(sejam)}</b> (1/173)${jam.map((l,i) => `<div>${tglID(l.tgl)} · ${l.jenis} · ${l.jam} jam × faktor ${faktor(l.jenis, l.jam)} = <b>${rp(faktor(l.jenis, l.jam) * sejam)}</b> <button type="button" class="btn btn-sm btn-link text-danger py-0" data-x="hapus" data-i="${i}">hapus</button></div>`).join('')}</div>`}
+      <table class="table table-sm"><tbody>${baris.map(([l,v]) => `<tr><td>${l}</td><td class="text-end">${rp(v)}</td></tr>`).join('')}<tr class="fw-bold"><td>Total Upah (sebelum potongan)</td><td class="text-end">${rp(baris.reduce((n,b) => n + b[1], 0))}</td></tr></tbody></table>`;
+  }
+
+  const ubahInput = fn => { const all = DB.get('upah_input', {}), k = f.kar + '|' + f.periode; all[k] = all[k] || {}; fn(all[k]); DB.set('upah_input', all); };
+  const nilai = n => sec.querySelector(`[data-n="${n}"]`)?.value;
+  const bisaUbah = () => boleh().some(g => canAccess('payroll_' + g, 'e'));
+  sec.addEventListener('change', e => {
+    const n = e.target.dataset.n, v = e.target.value;
+    if (n === 'tahun' && v){ f.tahun = v; gambar(); }
+    else if (['kar','periode','pola'].includes(n) && v){ f[n] = v; rinci(); }
+    else if (['khusus','hari','malam_n'].includes(n)){
+      if (!bisaUbah()) return toast('⛔ Tidak ada hak ubah.');
+      if (n === 'khusus'){ const all = DB.get('upah_khusus', {}); (all[f.kar] ||= {})[f.periode.slice(0,4)] = +v || 0; DB.set('upah_khusus', all); }
+      else ubahInput(d => d[n === 'hari' ? 'hari' : 'malam'] = +v || 0);
+      rinci();
+    }
+  });
+  sec.addEventListener('click', e => {
+    const b = e.target.closest('[data-x]'); if (!b) return;
+    if (!bisaUbah()) return toast('⛔ Tidak ada hak ubah.');
+    const x = b.dataset.x, skala = DB.get('skala_upah', {});
+    if (x === 'simpan'){
+      const th = skala[f.tahun] ||= {};
+      sec.querySelectorAll('tr[data-j]').forEach(tr => { const o = {}; tr.querySelectorAll('input').forEach(i => o[i.dataset.n] = +i.value || 0); th[tr.dataset.j] = o; });
+      DB.set('skala_upah', skala); addLog('Simpan Skala Upah', f.tahun); toast('✅ Skala upah ' + f.tahun + ' disimpan.'); rinci();
+    } else if (x === 'salin'){
+      const lama = skala[f.tahun - 1]; if (!lama) return toast('Skala tahun sebelumnya belum ada.');
+      if (skala[f.tahun] && !confirm(`Timpa skala ${f.tahun}?`)) return;
+      const k = 1 + (+nilai('naik') || 0) / 100;
+      skala[f.tahun] = Object.fromEntries(Object.entries(lama).map(([j,o]) => [j, Object.fromEntries(Object.entries(o).map(([c,v]) => [c, Math.round(v * k)]))]));
+      DB.set('skala_upah', skala); addLog('Salin Skala Upah', `${f.tahun - 1} → ${f.tahun}`); gambar();
+    } else if (x === 'tambah'){
+      const tgl = nilai('tgl'), jenis = nilai('jenis'), jam = +nilai('jam');
+      if (!tgl || !tgl.startsWith(f.periode) || !(jam > 0 && jam <= 12)) return toast('Isi tanggal dalam periode ini dan jam lembur (maks. 12).');
+      if (jenis === 'kerja' && jam > 4) toast('⚠️ Melebihi batas lembur 4 jam per hari kerja.');
+      ubahInput(d => (d.lembur ||= []).push({ tgl, jenis, jam })); rinci();
+    } else if (x === 'hapus'){ ubahInput(d => d.lembur.splice(+b.dataset.i, 1)); rinci(); }
+  });
+  const pergi = goPage;
+  goPage = function(id){ pergi.apply(this, arguments); if (id === ID && canAccess(ID)) gambar(); };
 })();
 </script>
