@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.40.0';
+const APP_VER = '2.41.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -8685,22 +8685,64 @@ function simpanAlur(i){
 </script>
 
 <script>
-// v2.38.0: profil karyawan di tiap payroll
+// v2.41.0: profil karyawan di atas halaman payroll, dengan pencarian
 (function(){
   const asli = renderPayrollSection;
+  const saring = {};
   renderPayrollSection = function(group){
     asli.apply(this, arguments);
-    const box = document.getElementById('sec-' + (group === 'operator' ? 'payroll_operator' : 'payroll_jabatan'));
+    const menu = group === 'operator' ? 'payroll_operator' : 'payroll_jabatan';
+    const box = document.getElementById('sec-' + menu);
     if (!box) return;
-    const buka = box.querySelector('.profil-upah')?.open;
     box.querySelector('.profil-upah')?.remove();
-    const list = getPayrollEmployeesByGroup(group), d = document.createElement('details');
-    d.className = 'panel profil-upah mt-3 p-3'; d.open = !!buka;
-    d.innerHTML = `<summary class="fw-bold"><i class="bi bi-person-lines-fill me-1"></i> Profil Karyawan ${group === 'operator' ? 'Personalia' : 'Kasir'} (${list.length})</summary>
-      <div class="table-responsive mt-2"><table class="table table-sm align-middle"><thead><tr><th>NIP</th><th>Nama</th><th>Jabatan</th><th>Status</th><th>Rekening</th><th></th></tr></thead><tbody></tbody></table></div>`;
-    const isi = () => { const t = d.querySelector('tbody'); if (!d.open || t.children.length) return; t.innerHTML = list.map(a => `<tr><td>${esc(a.nip)}</td><td>${esc(a.nama)}</td><td>${esc(a.jabatan || '-')}<div class="small text-muted">${esc(a.dept || '-')}</div></td><td>${esc(a.statusKar || '-')}</td><td>${esc(a.bank || '')} ${esc(a.rek || '-')}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Detail profil" onclick="lihatDetailKar(${Number(a.id)})"><i class="bi bi-eye"></i></button></td></tr>`).join(''); };
-    d.addEventListener('toggle', isi);
-    box.append(d); isi();
+    const list = getPayrollEmployeesByGroup(group);
+    const f = saring[group] ||= { q:'', dept:'', bagian:'' };
+    let batas = 20;
+    const bisaProfil = canAccess('karyawan','e'), bisaUpah = canAccess(menu,'e');
+    const opsi = (arr, pilih, semua) => `<option value="">${semua}</option>` + [...new Set(arr.filter(Boolean))].sort().map(v => `<option${v === pilih ? ' selected' : ''}>${esc(v)}</option>`).join('');
+    const tombol = (ikon, judul, aksi, id) => `<button type="button" class="btn btn-sm btn-outline-primary me-1 mb-1" data-aksi="${aksi}" data-id="${id}" title="${judul}" aria-label="${judul}"><i class="bi ${ikon}"></i></button>`;
+    const d = document.createElement('div');
+    d.className = 'panel profil-upah mb-3 p-3';
+    d.innerHTML = `<h6 class="fw-bold"><i class="bi bi-person-lines-fill me-1"></i> Profil Karyawan ${group === 'operator' ? 'Personalia' : 'Kasir'}</h6>
+      <div class="row g-2 mb-2"><div class="col-12 col-md-6"><input type="search" class="form-control" placeholder="Cari NIK, nama, departemen, bagian…" aria-label="Cari karyawan" value="${esc(f.q)}"></div>
+      <div class="col-6 col-md-3"><select class="form-select" data-f="dept" aria-label="Departemen">${opsi(list.map(a => a.dept), f.dept, 'Semua Departemen')}</select></div>
+      <div class="col-6 col-md-3"><select class="form-select" data-f="bagian" aria-label="Bagian">${opsi(list.map(a => a.bagian), f.bagian, 'Semua Bagian')}</select></div></div>
+      <div class="small text-muted jml"></div>
+      <div class="table-responsive"><table class="table table-sm align-middle"><thead><tr><th>Foto</th><th>NIP / NIK</th><th>Nama</th><th>Dept / Bagian</th><th>Jabatan</th><th>Status / Masa Kerja</th><th>Kontak / Rekening</th><th>Menu</th></tr></thead><tbody></tbody></table></div>
+      <button type="button" class="btn btn-sm btn-outline-secondary lagi">Tampilkan 20 lagi</button>`;
+    const isi = () => {
+      const q = f.q.toLowerCase().trim();
+      const hasil = list.filter(a => (!f.dept || a.dept === f.dept) && (!f.bagian || a.bagian === f.bagian)
+        && (!q || [a.nik, a.nip, a.nama, a.dept, a.bagian].join(' ').toLowerCase().includes(q)));
+      d.querySelector('.jml').textContent = `${Math.min(batas, hasil.length)} dari ${hasil.length} karyawan`;
+      d.querySelector('.lagi').hidden = hasil.length <= batas;
+      d.querySelector('tbody').innerHTML = hasil.slice(0, batas).map(a => `<tr><td><div class="avatar-sm">${a.foto ? `<img src="${a.foto}" alt="" loading="lazy">` : esc((a.nama || '?')[0])}</div></td>
+        <td><code>${esc(a.nip)}</code><div class="small text-muted">${esc(a.nik || '-')}</div></td><td class="fw-bold">${esc(a.nama)}</td>
+        <td>${esc(a.dept || '-')}<div class="small text-muted">${esc(a.bagian || '-')}</div></td><td>${esc(a.jabatan || '-')}</td>
+        <td>${esc(a.statusKar || '-')}<div class="small text-muted">${hitungMasaKerja(a.tglMasuk)}</div></td>
+        <td>${esc(a.hp || '-')}<div class="small text-muted">${esc(a.bank || '')} ${esc(a.rek || '-')}</div></td>
+        <td class="text-nowrap">${tombol('bi-eye','Profil lengkap','lihat',Number(a.id))}${tombol('bi-printer','Cetak profil','cetak',Number(a.id))}${bisaProfil ? tombol('bi-pencil','Edit data','edit',Number(a.id)) : ''}${bisaUpah ? tombol('bi-cash-coin','Atur upah','upah',Number(a.id)) : ''}</td></tr>`).join('')
+        || '<tr><td colspan="8" class="text-center text-muted py-3">Karyawan tidak ditemukan</td></tr>';
+    };
+    d.querySelector('input').addEventListener('input', e => { f.q = e.target.value; batas = 20; isi(); });
+    d.querySelectorAll('select').forEach(el => el.addEventListener('change', () => { f[el.dataset.f] = el.value; batas = 20; isi(); }));
+    d.querySelector('.lagi').onclick = () => { batas += 20; isi(); };
+    d.addEventListener('click', e => {
+      const t = e.target.closest('[data-aksi]'); if (!t) return;
+      const id = +t.dataset.id;
+      if (t.dataset.aksi === 'lihat') lihatDetailKar(id);
+      else if (t.dataset.aksi === 'cetak') cetakProfil(id);
+      else if (t.dataset.aksi === 'upah') openPayrollMasterModal(id, group);
+      else {
+        openKaryawanModal(id);
+        document.getElementById('modalKaryawan').addEventListener('hidden.bs.modal', () => {
+          if (box.classList.contains('active')) renderPayrollSection(group);
+        }, { once:true });
+      }
+    });
+    isi();
+    // tepat di bawah judul halaman
+    if (box.firstElementChild) box.firstElementChild.after(d); else box.append(d);
   };
 })();
 </script>
