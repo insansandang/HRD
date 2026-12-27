@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.36.0';
+const APP_VER = '2.38.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -2495,8 +2495,8 @@ const MENU_CATALOG = [
   { id:'kesehatantim', label:'Rekap SDL/SDP Tim', icon:'bi-people', group:'Layanan Saya' },
   { id:'cuti', label:'Cuti & Hak Cuti (Admin)', icon:'bi-calendar-check-fill', group:'Kepegawaian' },
   { id:'karir', label:'Riwayat Karir & Kontrak', icon:'bi-briefcase-fill', group:'Kepegawaian' },
-  { id:'payroll_jabatan', label:'Payroll Karyawan Jabatan', icon:'bi-cash-stack', group:'Payroll & Penggajian' },
-  { id:'payroll_operator', label:'Payroll Operator', icon:'bi-wallet2', group:'Payroll & Penggajian' },
+  { id:'payroll_jabatan', label:'Payroll Kasir', icon:'bi-cash-stack', group:'Payroll & Penggajian' },
+  { id:'payroll_operator', label:'Payroll Personalia', icon:'bi-wallet2', group:'Payroll & Penggajian' },
   { id:'master', label:'Departemen, Bagian & Jabatan', icon:'bi-diagram-3-fill', group:'Administrasi' },
   { id:'users', label:'Setting User', icon:'bi-person-gear', group:'Administrasi' },
   { id:'otoritas', label:'Otoritas & Setting Menu', icon:'bi-shield-lock-fill', group:'Administrasi' },
@@ -3061,11 +3061,16 @@ function buildSidebar(){
   const nav = document.getElementById('sidebarNav');
   let html = '';
   const menus = orderedMenus(currentUser.role).filter(m => canAccess(m.id, 'v'));
-  const groups = [...new Set(menus.map(m => m.group))];
-  groups.forEach(g => {
-    const isi = menus.filter(m => m.group === g).map(m => `<a class="nav-link-c" data-page="${m.id}" onclick="goPage('${m.id}')"><i class="bi ${m.icon}"></i> <span>${m.label}</span></a>`).join('');
-    html += `<details class="nav-grup" name="menu"${menus.length <= 6 ? ' open data-selalu' : ''}><summary>${g}<i class="bi bi-chevron-down"></i></summary>${isi}</details>`;
-  });
+  // menu pengaturan dikumpulkan dalam satu grup, dibagi menurut kriteria
+  const KRITERIA = [['Pengguna & Akses',['users','otoritas']], ['Organisasi & Alur',['master','alurotor']], ['Aplikasi & Sistem',['pengaturan','logs']]];
+  const idSet = KRITERIA.flatMap(k => k[1]);
+  const link = m => `<a class="nav-link-c" data-page="${m.id}" title="${m.label}" onclick="goPage('${m.id}')"><i class="bi ${m.icon}"></i> <span>${m.label}</span></a>`;
+  const IKG = { 'Utama':'1f3e0', 'Kepegawaian':'1f465', 'Layanan Saya':'1f64b', 'Payroll & Penggajian':'1f4b0', 'Pengaturan':'2699-fe0f' };
+  const grup = (g, isi) => `<details class="nav-grup" name="menu"${menus.length <= 6 ? ' open data-selalu' : ''}><summary title="${g}"><img class="ikg" alt="" src="https://cdn.jsdelivr.net/npm/@lobehub/fluent-emoji-3d@1.1.0/assets/${IKG[g] || '1f4c1'}.webp" onerror="this.remove()"><span>${g}</span><i class="bi bi-chevron-down"></i></summary>${isi}</details>`;
+  const biasa = menus.filter(m => !idSet.includes(m.id)).map(m => ({ ...m, group: m.group === 'Administrasi' ? 'Utama' : m.group }));
+  [...new Set(biasa.map(m => m.group))].forEach(g => { html += grup(g, biasa.filter(m => m.group === g).map(link).join('')); });
+  const set = KRITERIA.map(([judul, ids]) => { const isi = menus.filter(m => ids.includes(m.id)).map(link).join(''); return isi && `<div class="sub-set">${judul}</div>${isi}`; }).join('');
+  if (set) html += grup('Pengaturan', set);
   if (menus.length <= 6) html = html.replaceAll(' name="menu"', '');
   nav.innerHTML = html;
   sigAkses = sigAksesSekarang();
@@ -3569,7 +3574,7 @@ function renderKaryawan(){
   fillDropdownMaster();
   const all = DB.get('karyawan', []), list = getFilteredKaryawan();
   document.getElementById('karCount').textContent = `Menampilkan ${list.length} dari ${all.length} karyawan`;
-  const canE = canAccess('karyawan','e'), canD = canAccess('karyawan','d');
+  const canE = canAccess('karyawan','e'), canD = canAccess('karyawan','d'), upah = kelompokExcel();
 
   document.getElementById('tblKaryawan').innerHTML = list.length ? list.map(a => {
     const av = a.foto ? `<img src="${a.foto}">` : esc((a.nama||'?')[0].toUpperCase());
@@ -3579,7 +3584,7 @@ function renderKaryawan(){
       <td><code>${esc(a.nip)}</code></td>
       <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIK: ${esc(a.nik)} • ${a.jk==='L'?'Laki-laki':'Perempuan'}</div></td>
       <td><div>${esc(a.tempatLahir || '-')}, ${tglID(a.tglLahir)}</div><div class="small text-muted">Umur: ${hitungUmur(a.tglLahir)}</div></td>
-      <td><div class="fw-semibold">${esc(a.jabatan || '-')}</div><div class="small text-muted">${esc(a.dept || '-')}${a.bagian ? ' · ' + esc(a.bagian) : ''}</div></td>
+      <td><div class="fw-semibold">${esc(a.jabatan || '-')}</div><span class="badge ${labelUpah(a, upah) === 'Kasir' ? 'bg-primary' : 'bg-warning text-dark'}">Upah: ${labelUpah(a, upah)}</span><div class="small text-muted">${esc(a.dept || '-')}${a.bagian ? ' · ' + esc(a.bagian) : ''}</div></td>
       <td><span class="badge-soft ${(a.statusKar||'').includes('Tetap')?'active':'pending'}">${esc(a.statusKar || '-')}</span>${kontrakInfo}</td>
       <td><div>${hitungMasaKerja(a.tglMasuk)}</div><div class="small text-muted">Masuk: ${tglID(a.tglMasuk)}</div></td>
       <td><div>${esc(a.hp || '-')}</div><div class="small text-muted">${esc(a.bank || '')} ${esc(a.rek || '')}</div></td>
@@ -3694,6 +3699,7 @@ function simpanKaryawan(){
 
   if (id){
     const idx = list.findIndex(x => String(x.id) === String(id));
+    pindahUpah(obj, old.jabatan);
     list[idx] = obj;
     addLog('Edit Karyawan', `${obj.nama} (${obj.nip})`);
   } else {
@@ -3726,7 +3732,7 @@ function buildProfilHTML(a){
   const hak = hitungInfoHakCuti(a);
   const groups = [
     { t:'Data Pribadi', rows:[['Nama Lengkap',a.nama],['NIK (KTP)',a.nik],['Jenis Kelamin',a.jk==='L'?'Laki-laki':'Perempuan'],['Tempat, Tgl Lahir',`${a.tempatLahir||'-'}, ${tglPanjang(a.tglLahir)}`],['Umur',hitungUmur(a.tglLahir)],['Agama',a.agama],['Status Pernikahan',a.statusNikah],['Golongan Darah',a.golDarah],['Pendidikan',a.pendidikan]] },
-    { t:'Kepegawaian & Hak Cuti', rows:[['NIP',a.nip],['Departemen',a.dept],['Bagian / Seksi',a.bagian || '-'],['Jabatan',a.jabatan],['Status Kerja',a.statusKar],['Tanggal Masuk',tglPanjang(a.tglMasuk)],['Masa Kerja',hitungMasaKerja(a.tglMasuk)],['Akhir Kontrak',a.tglAkhirKontrak ? tglPanjang(a.tglAkhirKontrak) : '-'],['Mulai Hak Cuti',`${tglPanjang(hak.tglMulai)} (${hak.basisLabel})`],['Saldo Cuti Tahunan',`${hak.sisa} hari tersisa (dari ${hak.kuota} hr)`]] },
+    { t:'Kepegawaian & Hak Cuti', rows:[['NIP',a.nip],['Posisi Pengupahan',labelUpah(a)],['Departemen',a.dept],['Bagian / Seksi',a.bagian || '-'],['Jabatan',a.jabatan],['Status Kerja',a.statusKar],['Tanggal Masuk',tglPanjang(a.tglMasuk)],['Masa Kerja',hitungMasaKerja(a.tglMasuk)],['Akhir Kontrak',a.tglAkhirKontrak ? tglPanjang(a.tglAkhirKontrak) : '-'],['Mulai Hak Cuti',`${tglPanjang(hak.tglMulai)} (${hak.basisLabel})`],['Saldo Cuti Tahunan',`${hak.sisa} hari tersisa (dari ${hak.kuota} hr)`]] },
     { t:'Kontak & Alamat', rows:[['No. HP / WA',a.hp],['E-mail',a.email],['Alamat KTP',a.alamat],['Alamat Domisili',a.domisili],['Kode Pos',a.kodePos],['Kontak Darurat',`${a.daruratNama||'-'} (${a.daruratHp||'-'})`]] },
     { t:'Bank, Pajak, BPJS & Ahli Waris', rows:[['Bank & Rekening',`${a.bank||'-'} — ${a.rek||'-'}`],['NPWP',a.npwp],['BPJS Ketenagakerjaan',a.bpjsTk],['BPJS Kesehatan',a.bpjsKes],['Ahli Waris',`${a.waris||'-'} (${a.warisHub||'-'})`],['No. HP Ahli Waris',a.warisHp]] }
   ];
@@ -5662,8 +5668,9 @@ function simpanKarir(){
   const kars = DB.get('karyawan', []);
   const a = kars.find(x => x.id === karId);
   if (a){
-    a.dept = dept; a.bagian = bagian; a.jabatan = jabatan; a.statusKar = statusKar; a.tglAkhirKontrak = akhir;
+    const jabatanLama = a.jabatan; a.dept = dept; a.bagian = bagian; a.jabatan = jabatan; a.statusKar = statusKar; a.tglAkhirKontrak = akhir;
     if (jenis.includes('Resign')) a.status = 'nonaktif';
+    pindahUpah(a, jabatanLama, tgl);
     DB.set('karyawan', kars);
     addLog('Update Karir', `${a.nama}: ${jenis} (${jabatan} - ${dept}${bagian ? ' / '+bagian : ''})`);
   }
@@ -7187,7 +7194,7 @@ function pindahkanPengawasPromosi(){
     if (runs.some(o => o !== r && o.group === 'operator' && o.periode === r.periode && orangSama(o, r))) return;
     r.group = 'operator'; n++;
   });
-  if (n) { DB.set('payroll_runs', runs); addLog('Pindah Kelompok Payroll', `${n} slip Pengawas* ke Payroll Operator`); }
+  if (n) { DB.set('payroll_runs', runs); addLog('Pindah Kelompok Payroll', `${n} slip Pengawas* ke Payroll Personalia`); }
 }
 
 function isOperatorEmp(a){
@@ -7207,13 +7214,25 @@ function kelompokExcel(){
   });
   return peta;
 }
+// Perubahan jabatan menang atas file upah lama; upload periode yang lebih baru tetap menang.
+function posisiUpah(a, excel = kelompokExcel()){
+  const x = excel.get(String(a.id));
+  if (a.posisiUpah && (!x || x.periode <= a.upahSejak)) return [a.posisiUpah];
+  return x ? [...x.groups] : [isOperatorEmp(a) ? 'operator' : 'jabatan'];
+}
+const labelUpah = (a, excel) => posisiUpah(a, excel).map(g => g === 'operator' ? 'Personalia' : 'Kasir').join(' & ');
+function pindahUpah(a, jabatanLama, tgl){
+  if (String(jabatanLama || '') === String(a.jabatan || '')) return;
+  const lama = labelUpah({ ...a, jabatan: jabatanLama });
+  a.posisiUpah = isOperatorEmp(a) ? 'operator' : 'jabatan';
+  a.upahSejak = String(tgl || todayStr()).slice(0, 7);
+  if (lama !== labelUpah(a)) addLog('Pindah Pengupahan', `${a.nama}: ${lama} → ${labelUpah(a)}`);
+}
 function getPayrollEmployeesByGroup(group){
   const excel = kelompokExcel();
   return DB.get('karyawan', []).filter(a => {
     if (a.status !== 'aktif') return false;
-    const x = excel.get(String(a.id));
-    if (x) return x.groups.has(group);
-    return group === 'operator' ? isOperatorEmp(a) : !isOperatorEmp(a);
+    return posisiUpah(a, excel).includes(group);
   }).sort((a,b) => (a.nama||'').localeCompare(b.nama||''));
 }
 
@@ -7229,7 +7248,7 @@ function renderPayrollSection(group){
   if (!container) return;
 
   const isOp = group === 'operator';
-  const title = isOp ? 'Payroll Operator (Produksi / Harian)' : 'Payroll Karyawan Berjabatan (Struktural / Staff)';
+  const title = isOp ? 'Payroll Personalia (Produksi / Harian)' : 'Payroll Kasir (Struktural / Staff)';
   const subtitle = isOp
     ? 'Khusus karyawan posisi Operator & Harian Lepas (terisolasi dari data gaji struktural).'
     : 'Khusus karyawan pemegang Jabatan (Direktur, Kabag, Manager, Kasi, Supervisor, Leader, Staff, Admin, Security).';
@@ -7253,7 +7272,7 @@ function renderPayrollSection(group){
   container.innerHTML = `
     <div class="alert alert-light border d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3 rounded-4">
       <div>
-        <span class="badge ${isOp ? 'bg-warning text-dark' : 'bg-primary'} me-2">${isOp ? 'BAGIAN OPERATOR' : 'BAGIAN JABATAN'}</span>
+        <span class="badge ${isOp ? 'bg-warning text-dark' : 'bg-primary'} me-2">${isOp ? 'PERSONALIA' : 'KASIR'}</span>
         <b>${title}</b>
         <div class="small text-muted mt-1">${subtitle}</div>
       </div>
@@ -7894,7 +7913,7 @@ function renderSlipSaya(){
 
   document.getElementById('tblSlipSaya').innerHTML = list.length ? list.map(r => `<tr>
     <td class="fw-bold">${formatPeriodeLabel(r.periode)}</td>
-    <td><span class="badge-soft ${r.group === 'operator' ? 'pending' : 'info'}">${r.group === 'operator' ? 'Payroll Operator' : 'Payroll Jabatan'}</span></td>
+    <td><span class="badge-soft ${r.group === 'operator' ? 'pending' : 'info'}">${r.group === 'operator' ? 'Payroll Personalia' : 'Payroll Kasir'}</span></td>
     <td>${r.hadir} hari</td>
     <td class="text-end">${rp(r.totalPendapatan)}</td>
     <td class="text-end text-danger">-${rp(r.totalPotongan)}</td>
@@ -8634,6 +8653,49 @@ function simpanAlur(i){
       try { sekaliBaca(tampil); }
       catch(e){ console.error(e); toast('⚠️ Dasbor kinerja gagal dimuat: ' + e.message); }
     }, 60);
+  };
+})();
+</script>
+
+<style>/* v2.37.0: sidebar menutup otomatis */
+.nav-grup summary{display:flex;align-items:center;gap:10px}
+.nav-grup summary i{margin-left:auto}
+.ikg{width:28px;height:28px;filter:drop-shadow(0 4px 3px rgba(0,0,0,.4))}
+.sub-set{font-size:11px;font-weight:700;color:#F4B13B;padding:10px 12px 4px;border-top:1px solid rgba(242,230,214,.15);margin-top:4px}
+@media(min-width:992px){
+  .sidebar{width:82px;transition:width .25s}
+  .sidebar:hover,.sidebar:has(:focus-visible){width:265px}
+  .content{margin-left:106px}.topbar{left:106px!important}
+  .sidebar:not(:hover):not(:has(:focus-visible)){overflow-x:hidden}
+  .sidebar:not(:hover):not(:has(:focus-visible)) :is(.sidebar-brand .txt,.nav-link-c>span,summary>span,summary>i,.sub-set,.badge){display:none}
+  .sidebar:not(:hover):not(:has(:focus-visible)) :is(.nav-link-c,summary){justify-content:center;padding-left:4px;padding-right:4px}
+}
+</style>
+<script>
+// di HP: menu yang dibuka tetapi didiamkan 8 detik akan menutup sendiri
+(function(){
+  const sb = document.getElementById('sidebar'); let t = 0;
+  const hitung = () => { clearTimeout(t); if (innerWidth < 992 && sb.classList.contains('show')) t = setTimeout(() => { if (sb.classList.contains('show')) toggleSidebar(); }, 8000); };
+  new MutationObserver(hitung).observe(sb, { attributes:true, attributeFilter:['class'] });
+  ['pointerdown','pointermove','scroll'].forEach(e => sb.addEventListener(e, hitung, { passive:true, capture:true }));
+})();
+</script>
+
+<script>
+// v2.38.0: profil karyawan di tiap payroll
+(function(){
+  const asli = renderPayrollSection;
+  renderPayrollSection = function(group){
+    asli.apply(this, arguments);
+    const box = document.getElementById('sec-' + (group === 'operator' ? 'payroll_operator' : 'payroll_jabatan'));
+    if (!box) return;
+    const buka = box.querySelector('.profil-upah')?.open;
+    box.querySelector('.profil-upah')?.remove();
+    const list = getPayrollEmployeesByGroup(group), d = document.createElement('details');
+    d.className = 'panel profil-upah mt-3 p-3'; d.open = !!buka;
+    d.innerHTML = `<summary class="fw-bold"><i class="bi bi-person-lines-fill me-1"></i> Profil Karyawan ${group === 'operator' ? 'Personalia' : 'Kasir'} (${list.length})</summary>
+      <div class="table-responsive mt-2"><table class="table table-sm align-middle"><thead><tr><th>NIP</th><th>Nama</th><th>Jabatan</th><th>Status</th><th>Rekening</th><th></th></tr></thead><tbody>${list.map(a => `<tr><td>${esc(a.nip)}</td><td>${esc(a.nama)}</td><td>${esc(a.jabatan || '-')}<div class="small text-muted">${esc(a.dept || '-')}</div></td><td>${esc(a.statusKar || '-')}</td><td>${esc(a.bank || '')} ${esc(a.rek || '-')}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Detail profil" onclick="lihatDetailKar(${Number(a.id)})"><i class="bi bi-eye"></i></button></td></tr>`).join('')}</tbody></table></div>`;
+    box.append(d);
   };
 })();
 </script>
