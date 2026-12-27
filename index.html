@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.39.0';
+const APP_VER = '2.40.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -7863,10 +7863,13 @@ function slipMilikSaya(r){
 function relinkPayroll(){
   const kars = DB.get('karyawan', []); if (!kars.length) return 0;
   const runs = DB.get('payroll_runs', []); let ubah = 0;
+  const ketemu = new Map();
   runs.forEach(r => {
-    const a = kars.find(k => nikSama(k.nik, r.nik) === true)
+    const kunci = JSON.stringify([r.nik, r.karId, r.nip, r.nama]);
+    if (!ketemu.has(kunci)) ketemu.set(kunci, kars.find(k => nikSama(k.nik, r.nik) === true)
       || kars.find(k => r.karId != null && String(k.id) === String(r.karId))
-      || kars.find(k => orangSama(k, r));
+      || kars.find(k => orangSama(k, r)));
+    const a = ketemu.get(kunci);
     if (!a) return;
     const nik = nikKtp(a.nik);
     if (String(r.karId) !== String(a.id)) { r.karId = a.id; ubah++; }
@@ -8694,8 +8697,10 @@ function simpanAlur(i){
     const list = getPayrollEmployeesByGroup(group), d = document.createElement('details');
     d.className = 'panel profil-upah mt-3 p-3'; d.open = !!buka;
     d.innerHTML = `<summary class="fw-bold"><i class="bi bi-person-lines-fill me-1"></i> Profil Karyawan ${group === 'operator' ? 'Personalia' : 'Kasir'} (${list.length})</summary>
-      <div class="table-responsive mt-2"><table class="table table-sm align-middle"><thead><tr><th>NIP</th><th>Nama</th><th>Jabatan</th><th>Status</th><th>Rekening</th><th></th></tr></thead><tbody>${list.map(a => `<tr><td>${esc(a.nip)}</td><td>${esc(a.nama)}</td><td>${esc(a.jabatan || '-')}<div class="small text-muted">${esc(a.dept || '-')}</div></td><td>${esc(a.statusKar || '-')}</td><td>${esc(a.bank || '')} ${esc(a.rek || '-')}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Detail profil" onclick="lihatDetailKar(${Number(a.id)})"><i class="bi bi-eye"></i></button></td></tr>`).join('')}</tbody></table></div>`;
-    box.append(d);
+      <div class="table-responsive mt-2"><table class="table table-sm align-middle"><thead><tr><th>NIP</th><th>Nama</th><th>Jabatan</th><th>Status</th><th>Rekening</th><th></th></tr></thead><tbody></tbody></table></div>`;
+    const isi = () => { const t = d.querySelector('tbody'); if (!d.open || t.children.length) return; t.innerHTML = list.map(a => `<tr><td>${esc(a.nip)}</td><td>${esc(a.nama)}</td><td>${esc(a.jabatan || '-')}<div class="small text-muted">${esc(a.dept || '-')}</div></td><td>${esc(a.statusKar || '-')}</td><td>${esc(a.bank || '')} ${esc(a.rek || '-')}</td><td><button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Detail profil" onclick="lihatDetailKar(${Number(a.id)})"><i class="bi bi-eye"></i></button></td></tr>`).join(''); };
+    d.addEventListener('toggle', isi);
+    box.append(d); isi();
   };
 })();
 </script>
@@ -8703,4 +8708,41 @@ function simpanAlur(i){
 <script>
 // v2.39.0: pustaka Excel (besar) dimuat setelah halaman tampil
 addEventListener('load', () => { const x = document.createElement('script'); x.src = 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'; document.head.append(x); });
+</script>
+
+<style>/* v2.40.0 */ #sec-payroll_jabatan .panel::after,#sec-payroll_operator .panel::after{display:none}</style>
+<script>
+// v2.40.0: percepat halaman pengupahan
+(function(){
+  const mentah = k => Store.getItem(APP_PREFIX + k);
+  // pencocokan ulang hanya bila data karyawan atau slip memang berubah
+  const bilaBerubah = f => { let a, b; return function(){
+    if (a === mentah('karyawan') && b === mentah('payroll_runs')) return 0;
+    const hasil = f.apply(this, arguments); a = mentah('karyawan'); b = mentah('payroll_runs'); return hasil;
+  }; };
+  relinkPayroll = bilaBerubah(relinkPayroll);
+  pindahkanPengawasPromosi = bilaBerubah(pindahkanPengawasPromosi);
+  // tiap tabel tampil 50 baris dulu
+  function batasi(box){
+    box.querySelectorAll('table > tbody').forEach(t => {
+      if (t.closest('.profil-upah') || t.rows.length <= 50) return;
+      const rows = [...t.rows]; let n = 50;
+      rows.slice(n).forEach(r => r.style.display = 'none');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm btn-outline-primary my-2';
+      const tulis = () => b.textContent = `Tampilkan 100 lagi (${n} dari ${rows.length})`;
+      b.onclick = () => { rows.slice(n, n + 100).forEach(r => r.style.display = ''); n += 100; if (n >= rows.length) b.remove(); else tulis(); };
+      tulis(); t.closest('table').after(b);
+    });
+  }
+  const tampil = renderPayrollSection;
+  renderPayrollSection = function(group){
+    // selama menggambar, tiap data cukup di-parse sekali
+    const get = DB.get, set = DB.set, baca = new Map();
+    DB.get = (k, def) => { if (!baca.has(k)) baca.set(k, get.call(DB, k, null)); return baca.get(k) ?? def; };
+    DB.set = (k, v) => { baca.delete(k); return set.call(DB, k, v); };
+    try { tampil.apply(this, arguments); } finally { DB.get = get; DB.set = set; }
+    const box = document.getElementById('sec-' + (group === 'operator' ? 'payroll_operator' : 'payroll_jabatan'));
+    if (box) batasi(box);
+  };
+})();
 </script>
