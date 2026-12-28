@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.45.0';
+const APP_VER = '2.46.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -8998,3 +8998,13 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
 </script>
 
 <style>/* v2.45.0 */ #sec-users .panel::after{display:none}#sec-users .panel{transition:none}</style>
+
+<style>/* v2.46.0: ikon 3D diperkecil 50% */
+.ic3{flex:0 0 19px;height:19px;border-radius:6px;box-shadow:0 2px 0 #A98F6C,0 4px 6px rgba(0,0,0,.3),inset 0 1px 1px #fff}
+.ic3 img{width:17px;height:17px;transform:translateY(-2px) scale(1.12);filter:drop-shadow(0 3px 2px rgba(0,0,0,.35))}
+.ic3 i{font-size:11px}
+.nav-link-c:hover .ic3 img{transform:translateY(-4px) scale(1.35) rotate(-8deg)}
+.ikg{width:14px;height:14px}
+.stat-card .ico{flex:0 0 26px;width:26px;height:26px;border-radius:8px!important;font-size:13px!important;box-shadow:0 3px 0 rgba(0,0,0,.25),inset 0 1px 1px #fff!important}
+.stat-card .ico img{width:21px;height:21px}
+</style>
