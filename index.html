@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.46.0';
+const APP_VER = '2.47.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -8152,7 +8152,17 @@ window.imporUpah = async function(input, group){
     const lengkap = KOL.every(k => k in rows[0]);
     const kar = DB.get('karyawan', []);
     const rilis = confirm('Langsung rilis slip ke akun karyawan?\nOK = rilis, Batal = simpan sebagai draft');
-    const runs = DB.get('payroll_runs', []);
+    let runs = DB.get('payroll_runs', []);
+// upload ulang: data kelompok + periode yang sama dibuang dulu, lalu diisi dari file
+const periodeFile = new Set(rows.map(d => {
+  const p = String(d.PeriodeGaji).trim(), mm = p.match(/^(\d{1,2})\/(\d{4})$/), ym = p.match(/^(\d{4})-(\d{1,2})$/);
+  if (!String(d.KodeKaryawan).trim()) return '';
+  return mm ? mm[2] + '-' + mm[1].padStart(2,'0') : ym ? ym[1] + '-' + ym[2].padStart(2,'0') : '';
+}).filter(Boolean));
+const lamaSemua = runs.filter(r => r.group === group && periodeFile.has(r.periode));
+if (lamaSemua.length && !confirm(`Periode ${[...periodeFile].join(', ')} sudah berisi ${lamaSemua.length} slip.\nSEMUA slip itu akan DIHAPUS dan diganti dengan isi file ini (${rows.length} baris). Pastikan file berisi data lengkap.\n\nLanjutkan?`)) return;
+runs = runs.filter(r => !lamaSemua.includes(r));
+const bedaNik = [];
     let masuk = 0, tanpaNik = 0, asing = [], salah = 0, periode = '';
     rows.forEach(d => {
       const t = String(d.PeriodeGaji).trim();
@@ -8167,11 +8177,12 @@ window.imporUpah = async function(input, group){
       const i = runs.findIndex(r => r.group === group && r.periode === periode && orangSama(org, r));
       const a = kar.find(k => nikSama(k.nik, nik) === true) || kar.find(k => orangSama(k, org));
       if (!a) asing.push(nip);
+if (nik && kar.some(k => normNip(k.nip) === normNip(nip) && nikSama(k.nik, nik) === false)) bedaNik.push(nip + ' ' + d.NamaKaryawan);
       const bpjs = num(d.BPJSTk) + num(d.BPJSKes), absen = num(d.Pot_M);
       const gajiBersih = num(d['Gaji Bersih']);
       const totPot = ('Total Potongan' in d && d['Total Potongan'] !== '') ? num(d['Total Potongan']) : (bpjs + absen);
       const totPend = ('Total Gaji' in d && d['Total Gaji'] !== '') ? num(d['Total Gaji']) : (gajiBersih + totPot);
-      const o = { id: i >= 0 ? runs[i].id : 'PR-' + uid(), group, periode, karId: a ? a.id : null, nip: a && a.nip ? a.nip : nip, nik: (a && nikKtp(a.nik)) || nik,
+      const o = { id: i >= 0 ? runs[i].id : (lamaSemua.find(r => orangSama(org, r))?.id || 'PR-' + uid()), group, periode, karId: a ? a.id : null, nip: a && a.nip ? a.nip : nip, nik: (a && nikKtp(a.nik)) || nik,
         nama: d.NamaKaryawan, dept: (a && a.dept) || d.Departemen || '', bagian: (a && a.bagian) || d.Bagian || '', jabatan: (a && a.jabatan) || d.Jabatan || '',
         bank:a?.bank || '', rek:a?.rek || '',
         hadir:num(d.HK_Normal), telat:0, alpa:0, jamLembur:0, upahLembur:0, gapok:num(d['Gaji Pokok']),
@@ -8179,7 +8190,8 @@ window.imporUpah = async function(input, group){
         potAbsen:absen, potBpjs:bpjs, potPph:0, potLain: totPot - bpjs - absen,
         totalPendapatan:totPend, totalPotongan:totPot, gajiBersih,
         catatan:'', impor:true, authorized:rilis, authorizedBy: rilis ? currentUser.nama : '', authorizedAt: rilis ? todayStr() : '' };
-      if (i >= 0) { const lama = runs[i]; if (lama.cair && lama.authorized && rilis) { o.cair = lama.cair; o.cairAt = lama.cairAt; o.cairMetode = lama.cairMetode; o.cairBy = lama.cairBy; } }
+      const sebelum = i >= 0 ? runs[i] : lamaSemua.find(r => orangSama(org, r));
+if (sebelum) { const lama = sebelum; if (lama.cair && lama.authorized && rilis) { o.cair = lama.cair; o.cairAt = lama.cairAt; o.cairMetode = lama.cairMetode; o.cairBy = lama.cairBy; } }
       if (lengkap) {
         // hanya kolom slip yang disimpan (tanpa e-KTP, rekening, HP, email)
         const x = {}; KOL.forEach(k => x[k] = d[k]); delete x['No e-Ktp']; o.x = x;
@@ -8198,6 +8210,10 @@ window.imporUpah = async function(input, group){
     }
     if (dobel) addLog('Rapikan Slip Ganda', `${dobel} slip di kelompok selain ${group} dihapus`);
     DB.set('payroll_runs', runs);
+const tersimpan = runs.filter(r => r.group === group && periodeFile.has(r.periode)).length;
+alert(`Hasil upload: ${rows.length} baris di file, ${tersimpan} slip tersimpan, ${lamaSemua.length} slip lama diganti.`
+  + (tersimpan !== rows.length ? `\n\nSelisih ${rows.length - tersimpan}: ada baris ganda atau baris tanpa periode/KodeKaryawan.` : '')
+  + (bedaNik.length ? `\n\nNIK KTP berbeda dengan data karyawan (perbaiki di Profil Karyawan):\n${bedaNik.slice(0,15).join('\n')}${bedaNik.length > 15 ? '\n…' : ''}` : ''));
     addLog('Impor Excel Upah ' + group, `${periode}: ${masuk} slip${rilis ? ' (dirilis)' : ''}`);
     await SYNC.flush();
     const belum = (localStorage.getItem(APP_PREFIX + '__outbox') || '').includes('payroll_runs');
