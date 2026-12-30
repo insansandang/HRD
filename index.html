@@ -1155,10 +1155,13 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 
     <!-- 3. DATA & PROFIL KARYAWAN -->
     <div class="section" id="sec-karyawan">
+      <div class="alert alert-info d-none small" id="fotoHasil" style="max-height:220px;overflow:auto"></div>
       <div class="panel">
         <div class="panel-head">
           <h6><i class="bi bi-people-fill me-1"></i> Database Profil Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
+            <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('fotoMassal').click()"><i class="bi bi-images"></i> Upload Foto Massal</button>
+            <input type="file" id="fotoMassal" accept="image/jpeg,image/png,image/webp" multiple hidden onchange="uploadFotoMassal(this)">
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportModal()"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportKaryawanXLS()"><i class="bi bi-file-excel"></i> Export Excel</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKaryawanModal()"><i class="bi bi-plus-lg"></i> Tambah Karyawan</button>
@@ -9103,4 +9106,51 @@ function eksporDasborLogin(){
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type:'text/csv' })); a.download = `Dasbor_Login_${todayStr()}.csv`; a.click();
 }
 (function(){ const asli = renderLogs; renderLogs = function(){ asli.apply(this, arguments); renderDasborLogin(); }; })();
+</script>
+
+<script>
+// v2.49.0: upload foto karyawan massal, nama file = NIP
+async function kecilkanFoto(file){
+  const img = await createImageBitmap(file);
+  const c = document.createElement('canvas'); c.width = 240; c.height = 320;
+  let sx = 0, sy = 0, sw = img.width, sh = img.height;
+  if (sw / sh > .75){ sw = sh * .75; sx = (img.width - sw) / 2; }
+  else { sh = sw / .75; sy = (img.height - sh) * .18; }
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,240,320);
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, 240, 320); img.close();
+  return c.toDataURL('image/jpeg', .75);
+}
+async function uploadFotoMassal(input){
+  const files = [...input.files]; input.value = '';
+  if (!files.length) return;
+  if (!canAccess('karyawan','e')) return toast('⛔ Anda tidak memiliki akses ubah data karyawan.');
+  const kunci = v => String(v ?? '').trim().toUpperCase();
+  const box = document.getElementById('fotoHasil'); box.classList.remove('d-none');
+  const kars = DB.get('karyawan', []), foto = new Map(), gagal = [];
+  let timpa = 0;
+  for (const [i, file] of files.entries()){
+    box.textContent = `Memproses ${i + 1} dari ${files.length} foto…`;
+    const nip = kunci(file.name.replace(/\.[^.]+$/, ''));
+    const cocok = kars.filter(k => kunci(k.nip) === nip);
+    if (cocok.length !== 1){ gagal.push(file.name + (cocok.length ? ' (NIP ganda)' : ' (NIP tidak ditemukan)')); continue; }
+    if (foto.has(String(cocok[0].id))){ gagal.push(file.name + ' (file kedua untuk NIP yang sama)'); continue; }
+    try {
+      foto.set(String(cocok[0].id), await kecilkanFoto(file));
+      if (cocok[0].foto) timpa++;
+    } catch(e){ gagal.push(file.name + ' (gambar tidak dapat dibaca)'); }
+  }
+  let pesan = 'Dibatalkan, tidak ada foto yang disimpan.';
+  if (!foto.size) pesan = 'Tidak ada foto yang disimpan.';
+  else if (confirm(`${foto.size} foto cocok dengan NIP (${timpa} akan mengganti foto lama), ${gagal.length} dilewati. Simpan?`)){
+    try {
+      const kini = DB.get('karyawan', []);
+      kini.forEach(k => { const f = foto.get(String(k.id)); if (f) k.foto = f; });
+      DB.set('karyawan', kini);
+      addLog('Upload Foto Massal', `${foto.size} foto karyawan diperbarui`);
+      renderKaryawan();
+      pesan = `✅ ${foto.size} foto tersimpan.`;
+    } catch(e){ pesan = 'Gagal menyimpan: ' + e.message; }
+  }
+  box.innerHTML = `<b>${esc(pesan)}</b>` + (gagal.length ? '<br>Dilewati:<br>' + gagal.map(esc).join('<br>') : '');
+}
 </script>
