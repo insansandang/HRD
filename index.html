@@ -9143,6 +9143,13 @@ function cariPemilikFoto(namaFile, kars){
   const nip = urut.filter(c => c.penuh || c.angka);
   const hasil = (utama, status, alasan, centang) => ({ status, alasan, pilih: centang,
     calon: [...new Set([utama, ...nip.slice(0,3), ...urut.slice(0,4)].filter(Boolean))] });
+  if (top && top.skor >= .75) {
+    let setara = urut.filter(c => c.skor >= top.skor - .03);
+    if (setara.length > 1 && setara.some(c => c.penuh)) setara = setara.filter(c => c.penuh);
+    if (setara.length > 1 && setara.some(c => c.angka)) setara = setara.filter(c => c.angka);
+    const satu = setara.length === 1;
+    return { ...hasil(setara[0], satu ? 'pasti' : 'periksa', satu ? `Nama ${Math.round(setara[0].skor * 100)}%` : 'Nama sama pada beberapa karyawan', satu), otomatis: satu };
+  }
   const cocokNip = nip.find(c => c.skor >= .75);
   if (cocokNip) {
     const kembar = nip.filter(c => c.skor >= cocokNip.skor - .05).length > 1;
@@ -9183,10 +9190,13 @@ async function uploadFotoMassal(input){
   }
   let tersimpan = 0;
   if (document.getElementById('fotoLangsung').checked){
-    const hitung = {};
-    fotoAntre.filter(f => f.otomatis).forEach(f => { const id = String(f.calon[0].k.id); hitung[id] = (hitung[id] || 0) + 1; });
-    const foto = new Map(), sudah = new Set();
-    fotoAntre.forEach(f => { const id = String(f.calon[0]?.k.id); if (f.otomatis && hitung[id] === 1){ foto.set(id, f.data); sudah.add(f); } });
+    const terbaik = new Map();
+    fotoAntre.filter(f => f.otomatis).forEach(f => {
+      const id = String(f.calon[0].k.id), lama = terbaik.get(id);
+      if (!lama || f.calon[0].skor >= lama.calon[0].skor) terbaik.set(id, f);
+    });
+    const foto = new Map([...terbaik].map(([id, f]) => [id, f.data]));
+    const sudah = new Set(fotoAntre.filter(f => f.otomatis));
     if (foto.size && terapkanFoto(foto)){ tersimpan = foto.size; fotoAntre = fotoAntre.filter(f => !sudah.has(f)); }
   }
   tampilkanFoto(rusak, tersimpan);
@@ -9212,12 +9222,12 @@ function tutupFotoMassal(){
   const box = document.getElementById('fotoHasil'); box.innerHTML = ''; box.classList.add('d-none');
 }
 function simpanFotoMassal(){
-  const box = document.getElementById('fotoHasil'), foto = new Map();
+  const box = document.getElementById('fotoHasil'), foto = new Map(), nilai = new Map();
   for (const c of box.querySelectorAll('[data-i]:checked')){
     const id = box.querySelector(`[data-s="${c.dataset.i}"]`).value;
     if (!id) continue;
-    if (foto.has(id)) return toast('⚠️ Ada dua foto untuk satu karyawan. Hapus salah satu centang.');
-    foto.set(id, fotoAntre[c.dataset.i].data);
+    const f = fotoAntre[c.dataset.i], skor = f.calon.find(x => String(x.k.id) === id)?.skor || 0;
+    if (!foto.has(id) || skor >= nilai.get(id)){ foto.set(id, f.data); nilai.set(id, skor); }
   }
   if (!foto.size) return toast('Belum ada foto yang dicentang.');
   if (terapkanFoto(foto)){
