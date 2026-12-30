@@ -1665,6 +1665,19 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
     </div>
 
     <div class="section" id="sec-logs">
+      <div class="panel mb-3 p-3">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
+          <h6 class="fw-bold mb-0 me-auto"><i class="bi bi-bar-chart-fill me-1"></i> Dasbor Login</h6>
+          <select class="form-select form-select-sm" style="width:auto" id="dlHari" onchange="renderDasborLogin()" aria-label="Periode">
+            <option value="1">Hari ini</option><option value="7" selected>7 hari</option><option value="30">30 hari</option><option value="0">Semua</option></select>
+          <button class="btn btn-sm btn-outline-primary" onclick="eksporDasborLogin()"><i class="bi bi-download"></i> CSV</button>
+        </div>
+        <div class="row g-2 mb-3" id="dlKartu"></div>
+        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Departemen</th><th>Karyawan</th><th>Sudah login</th><th>Belum</th><th>%</th><th>Berhasil</th><th>Gagal</th></tr></thead><tbody id="dlDept"></tbody></table></div>
+        <div id="dlBelum" class="small mb-3"></div>
+        <h6 class="fw-bold">Login gagal terbaru</h6>
+        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Username</th><th>Departemen</th><th>Alasan</th></tr></thead><tbody id="dlGagal"></tbody></table></div>
+      </div>
       <div class="panel">
         <div class="panel-head">
           <h6><i class="bi bi-clock-history me-1"></i> Log Aktivitas &amp; Keamanan</h6>
@@ -2912,8 +2925,8 @@ document.getElementById('loginForm').addEventListener('submit', e => {
   if (cand && cand.karyawanId) pakaiNik(cand, DB.get('karyawan', []).find(k => String(k.id) === String(cand.karyawanId)));
   const found = cand && p && cand.password === p ? cand : null;
   const err = document.getElementById('loginErr');
-  if (!found){ err.textContent = 'Username / NIP atau password salah.'; err.classList.remove('d-none'); return; }
-  if (!found.active){ err.textContent = 'Akun ini sedang dinonaktifkan oleh Admin.'; err.classList.remove('d-none'); return; }
+  if (!found){ catatLogin(u, cand, false, 'Username / password salah'); err.textContent = 'Username / NIP atau password salah.'; err.classList.remove('d-none'); return; }
+  if (!found.active){ catatLogin(u, found, false, 'Akun nonaktif'); err.textContent = 'Akun ini sedang dinonaktifkan oleh Admin.'; err.classList.remove('d-none'); return; }
   err.classList.add('d-none');
   found.lastLogin = new Date().toLocaleString('id-ID');
   DB.set('users', users);
@@ -2924,6 +2937,7 @@ document.getElementById('loginForm').addEventListener('submit', e => {
     localStorage.removeItem(APP_PREFIX + 'remember_user');
   }
   sessionStorage.setItem(APP_PREFIX + 'session', JSON.stringify(found));
+  catatLogin(u, found, true, '');
   addLog('Login', 'Berhasil masuk ke sistem');
   bootApp();
 });
@@ -8293,6 +8307,7 @@ window.printSlipGaji = function(){
     try { kesBadgeNav(); } catch(e){}
     if (id === 'sec-payroll_jabatan') renderPayrollSection('jabatan');
     if (id === 'sec-payroll_operator') renderPayrollSection('operator');
+    if (id === 'sec-logs') renderLogs();
     if (id === 'sec-pengumuman') { try { renderPengumuman(); } catch(e){} }
   }
   document.addEventListener('visibilitychange', () => { if (!document.hidden) segarkan(); });
@@ -9008,3 +9023,51 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
 .stat-card .ico{flex:0 0 26px;width:26px;height:26px;border-radius:8px!important;font-size:13px!important;box-shadow:0 3px 0 rgba(0,0,0,.25),inset 0 1px 1px #fff!important}
 .stat-card .ico img{width:21px;height:21px}
 </style>
+
+<script>
+// v2.48.0: dasbor log login (password tidak pernah dicatat)
+function deptAkun(u, kars){
+  if (!u) return 'Tidak dikenal';
+  const k = kars.find(x => String(x.id) === String(u.karyawanId));
+  return (k && k.dept) || u.dept || 'Tanpa departemen';
+}
+function catatLogin(username, akun, ok, alasan){
+  try {
+    const log = DB.get('login_log', []);
+    log.push({ id: uid(), t: Date.now(), username: username.slice(0,60), uid: akun ? String(akun.id ?? akun.username) : '', karId: akun?.karyawanId ?? '', dept: deptAkun(akun, DB.get('karyawan', [])), ok, alasan });
+    DB.set('login_log', log.sort((a,b) => a.t - b.t).slice(-3000));
+  } catch(e) { console.error(e); }
+}
+let dlRows = [], dlOrang = {};
+function renderDasborLogin(){
+  const hari = +document.getElementById('dlHari').value;
+  const awal = new Date(); awal.setHours(0,0,0,0); awal.setDate(awal.getDate() - hari + 1);
+  const log = DB.get('login_log', []).filter(x => !hari || x.t >= awal.getTime()).sort((a,b) => b.t - a.t);
+  const kars = DB.get('karyawan', []), aktif = kars.filter(k => k.status === 'aktif');
+  const masuk = new Set(log.filter(x => x.ok && x.karId !== '').map(x => String(x.karId)));
+  if (!hari) DB.get('users', []).forEach(u => { if (u.lastLogin && u.karyawanId != null) masuk.add(String(u.karyawanId)); });
+  const m = new Map();
+  const baris = d => m.get(d) || m.set(d, { dept:d, total:0, sudah:0, ok:0, gagal:0 }).get(d);
+  dlOrang = {};
+  aktif.forEach(k => { const d = k.dept || 'Tanpa departemen', r = baris(d); r.total++; if (masuk.has(String(k.id))) r.sudah++; else (dlOrang[d] ||= []).push(k.nama); });
+  log.forEach(x => baris(x.dept)[x.ok ? 'ok' : 'gagal']++);
+  dlRows = [...m.values()].sort((a,b) => a.dept.localeCompare(b.dept));
+  const jml = f => dlRows.reduce((n,r) => n + r[f], 0), total = jml('total'), sudah = jml('sudah');
+  const kartu = [['Departemen berhasil login', dlRows.filter(r => r.sudah || r.ok).length], ['Karyawan sudah login', `${sudah} / ${total}`], ['Belum login', total - sudah], ['Login berhasil', jml('ok')], ['Login gagal', jml('gagal')], ['Departemen ada gagal login', dlRows.filter(r => r.gagal).length]];
+  document.getElementById('dlKartu').innerHTML = kartu.map(([l,v],i) => `<div class="col-6 col-md-4"><div class="stat-card ${['','c2','c3','c4'][i%4]}"><div><div class="lbl">${l}</div><div class="val">${v}</div></div></div></div>`).join('');
+  document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td></tr>`).join('') || '<tr><td colspan="7">Belum ada data.</td></tr>';
+  document.getElementById('dlBelum').innerHTML = '';
+  document.getElementById('dlGagal').innerHTML = log.filter(x => !x.ok).slice(0,20).map(x => `<tr><td>${new Date(x.t).toLocaleString('id-ID')}</td><td>${esc(x.username)}</td><td>${esc(x.dept)}</td><td>${esc(x.alasan)}</td></tr>`).join('') || '<tr><td colspan="4">Tidak ada.</td></tr>';
+}
+function lihatBelumLogin(i){
+  const d = dlRows[i].dept;
+  document.getElementById('dlBelum').innerHTML = `<b>Belum login, ${esc(d)}:</b> ${(dlOrang[d] || []).map(esc).join(', ')}`;
+}
+function eksporDasborLogin(){
+  const q = v => '"' + String(v).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+  const csv = [['Departemen','Karyawan','Sudah login','Belum','Berhasil','Gagal'], ...dlRows.map(r => [r.dept, r.total, r.sudah, r.total - r.sudah, r.ok, r.gagal])].map(b => b.map(q).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type:'text/csv' })); a.download = `Dasbor_Login_${todayStr()}.csv`; a.click();
+}
+(function(){ const asli = renderLogs; renderLogs = function(){ asli.apply(this, arguments); renderDasborLogin(); }; })();
+</script>
