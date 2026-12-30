@@ -1155,13 +1155,13 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
 
     <!-- 3. DATA & PROFIL KARYAWAN -->
     <div class="section" id="sec-karyawan">
-      <div class="alert alert-info d-none small" id="fotoHasil" style="max-height:220px;overflow:auto"></div>
+      <div class="alert alert-info d-none small" id="fotoHasil" style="max-height:70vh;overflow:auto"></div>
       <div class="panel">
         <div class="panel-head">
           <h6><i class="bi bi-people-fill me-1"></i> Database Profil Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('fotoMassal').click()"><i class="bi bi-images"></i> Upload Foto Massal</button>
-            <input type="file" id="fotoMassal" accept="image/jpeg,image/png,image/webp,image/bmp,.bmp" multiple hidden onchange="uploadFotoMassal(this)">
+            <input type="file" id="fotoMassal" accept=".jpg,.jpeg,.png,.webp,.bmp,image/jpeg,image/png,image/webp,image/bmp" multiple hidden onchange="uploadFotoMassal(this)">
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportModal()"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportKaryawanXLS()"><i class="bi bi-file-excel"></i> Export Excel</button>
             <button class="btn btn-sm btn-primary-c perm-create" onclick="openKaryawanModal()"><i class="bi bi-plus-lg"></i> Tambah Karyawan</button>
@@ -9109,21 +9109,51 @@ function eksporDasborLogin(){
 </script>
 
 <script>
-// v2.49.0: upload foto karyawan massal, nama file = NIP
-// acuan: 4 angka pertama di nama file, dicocokkan dengan 4 angka pertama NIP
+// v2.50.0: upload foto massal, cocokkan NIP (4 angka) + kemiripan nama, diperiksa sebelum disimpan
+const SINGKAT = { M:'MUHAMMAD', MOH:'MUHAMMAD', MUH:'MUHAMMAD', MOCH:'MUHAMMAD', MOCHAMAD:'MUHAMMAD', MOHAMAD:'MUHAMMAD', MOHAMMAD:'MUHAMMAD', MUHAMAD:'MUHAMMAD' };
+const kataNama = v => String(v ?? '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim().split(' ').filter(Boolean).map(w => SINGKAT[w] || w);
+function miripKata(a, b){
+  if (a === b) return 1;
+  if (a.length === 1 || b.length === 1) return a[0] === b[0] ? .6 : 0;
+  let p = Array.from({ length:b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++){
+    const c = [i];
+    for (let j = 1; j <= b.length; j++) c[j] = Math.min(c[j-1] + 1, p[j] + 1, p[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    p = c;
+  }
+  return 1 - p[b.length] / Math.max(a.length, b.length);
+}
+function miripNama(x, y){
+  if (!x.length || !y.length) return 0;
+  if (x.join('') === y.join('')) return 1;
+  const arah = (p, q) => p.reduce((s, a) => s + Math.max(...q.map(b => miripKata(a, b))) * a.length, 0) / p.join('').length;
+  return (arah(x, y) + arah(y, x)) / 2;
+}
+// hasil: { calon:[{k,skor}], status:'pasti'|'periksa'|'gagal', pilih, alasan }
 function cariPemilikFoto(namaFile, kars){
-  const nama = namaFile.replace(/\.[^.]+$/, '').toUpperCase();
-  const empat = v => (String(v ?? '').match(/\d{4}/) || [''])[0];
-  // NIP lengkap tertulis di nama file → paling pasti
-  const penuh = kars.filter(k => { const n = String(k.nip ?? '').trim().toUpperCase(); return n && (' ' + nama + ' ').includes(' ' + n + ' '); });
-  if (penuh.length === 1) return penuh;
-  const a = empat(nama);
-  const cocok = a ? kars.filter(k => empat(k.nip) === a) : [];
-  if (cocok.length < 2) return cocok;
-  // lebih dari satu orang: pakai nama sebagai pembeda
-  const rapi = v => ' ' + String(v ?? '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim() + ' ';
-  const bernama = cocok.filter(k => rapi(k.nama).trim() && rapi(nama).includes(rapi(k.nama)));
-  return bernama.length === 1 ? bernama : cocok;
+  const nama = namaFile.replace(/\.[^.]+$/, '').toUpperCase(), kata = kataNama(nama);
+  const empat = v => (String(v ?? '').match(/\d{4}/) || [''])[0], a = empat(nama);
+  const semua = kars.map(k => {
+    const nip = String(k.nip ?? '').trim().toUpperCase();
+    return { k, skor: miripNama(kata, kataNama(k.nama)), penuh: !!nip && (' ' + nama + ' ').includes(' ' + nip + ' '), angka: !!a && empat(k.nip) === a };
+  });
+  const urut = [...semua].sort((p, q) => q.skor - p.skor || q.penuh - p.penuh || q.angka - p.angka);
+  const top = urut[0], beda = top ? top.skor - (urut[1]?.skor || 0) : 0;
+  const nip = urut.filter(c => c.penuh || c.angka);
+  const hasil = (utama, status, alasan, centang) => ({ status, alasan, pilih: centang,
+    calon: [...new Set([utama, ...nip.slice(0,3), ...urut.slice(0,4)].filter(Boolean))] });
+  const cocokNip = nip.find(c => c.skor >= .75);
+  if (cocokNip) {
+    const kembar = nip.filter(c => c.skor >= cocokNip.skor - .05).length > 1;
+    return hasil(cocokNip, kembar ? 'periksa' : 'pasti', kembar ? 'Lebih dari satu orang mirip' : 'NIP dan nama cocok', !kembar);
+  }
+  if (!kata.length && nip.length === 1) return hasil(nip[0], 'pasti', 'NIP cocok', true);
+  if (top && top.skor >= .75) {
+    const yakin = top.skor >= .9 && beda >= .08;
+    return hasil(top, 'periksa', nip.length ? 'Nama cocok, tetapi NIP ini milik orang lain' : `Berdasarkan nama (${Math.round(top.skor * 100)}%)`, yakin && !nip.length);
+  }
+  if (nip.length) return hasil(nip[0], 'periksa', 'Hanya NIP yang cocok, nama berbeda', false);
+  return hasil(null, 'gagal', 'Tidak ada yang cocok', false);
 }
 async function kecilkanFoto(file){
   const img = await createImageBitmap(file);
@@ -9135,36 +9165,52 @@ async function kecilkanFoto(file){
   g.drawImage(img, sx, sy, sw, sh, 0, 0, 240, 320); img.close();
   return c.toDataURL('image/jpeg', .75);
 }
+let fotoAntre = [];
 async function uploadFotoMassal(input){
   const files = [...input.files]; input.value = '';
   if (!files.length) return;
   if (!canAccess('karyawan','e')) return toast('⛔ Anda tidak memiliki akses ubah data karyawan.');
   const box = document.getElementById('fotoHasil'); box.classList.remove('d-none');
-  const kars = DB.get('karyawan', []), foto = new Map(), gagal = [], pasangan = [];
-  let timpa = 0;
+  const kars = DB.get('karyawan', []), rusak = [];
+  fotoAntre = [];
   for (const [i, file] of files.entries()){
     box.textContent = `Memproses ${i + 1} dari ${files.length} foto…`;
-    const cocok = cariPemilikFoto(file.name, kars);
-    if (cocok.length !== 1){ gagal.push(file.name + (cocok.length ? ` (cocok dengan ${cocok.length} karyawan)` : ' (NIP tidak ditemukan)')); continue; }
-    if (foto.has(String(cocok[0].id))){ gagal.push(file.name + ' (file kedua untuk NIP yang sama)'); continue; }
-    try {
-      foto.set(String(cocok[0].id), await kecilkanFoto(file));
-      pasangan.push(`${file.name} → ${cocok[0].nip} ${cocok[0].nama}`);
-      if (cocok[0].foto) timpa++;
-    } catch(e){ gagal.push(file.name + ' (gambar tidak dapat dibaca)'); }
+    try { fotoAntre.push({ file: file.name, data: await kecilkanFoto(file), ...cariPemilikFoto(file.name, kars) }); }
+    catch(e){ rusak.push(file.name); }
+    await new Promise(r => setTimeout(r));
   }
-  let pesan = 'Dibatalkan, tidak ada foto yang disimpan.';
-  if (!foto.size) pesan = 'Tidak ada foto yang disimpan.';
-  else if (confirm(`${foto.size} foto cocok dengan NIP (${timpa} akan mengganti foto lama), ${gagal.length} dilewati.\n\n${pasangan.slice(0,15).join('\n')}${pasangan.length > 15 ? '\n…' : ''}\n\nSimpan?`)){
-    try {
-      const kini = DB.get('karyawan', []);
-      kini.forEach(k => { const f = foto.get(String(k.id)); if (f) k.foto = f; });
-      DB.set('karyawan', kini);
-      addLog('Upload Foto Massal', `${foto.size} foto karyawan diperbarui`);
-      renderKaryawan();
-      pesan = `✅ ${foto.size} foto tersimpan.`;
-    } catch(e){ pesan = 'Gagal menyimpan: ' + e.message; }
+  const no = { periksa:0, gagal:1, pasti:2 };
+  fotoAntre.sort((p, q) => no[p.status] - no[q.status]);
+  const warna = { pasti:'success', periksa:'warning text-dark', gagal:'danger' };
+  box.innerHTML = `<div class="mb-2"><b>Periksa lalu simpan.</b> Hanya baris yang dicentang yang disimpan.</div>`
+    + (rusak.length ? `<div class="text-danger">Tidak dapat dibaca: ${rusak.map(esc).join(', ')}</div>` : '')
+    + fotoAntre.map((f, i) => `<div class="d-flex gap-2 align-items-center border-bottom py-2">
+      <input type="checkbox" class="form-check-input" data-i="${i}" ${f.pilih ? 'checked' : ''} aria-label="Simpan">
+      <img src="${f.data}" width="36" height="48" alt="">
+      <div style="min-width:0;flex:1"><div class="text-break">${esc(f.file)} <span class="badge bg-${warna[f.status]}">${esc(f.alasan)}</span></div>
+      <select class="form-select form-select-sm" data-s="${i}" aria-label="Karyawan" onchange="this.closest('.d-flex').querySelector('[type=checkbox]').checked = !!this.value">
+      ${f.status === 'gagal' ? '<option value="">Pilih karyawan</option>' : ''}${f.calon.map(c => `<option value="${esc(String(c.k.id))}">${esc(c.k.nip || '-')} ${esc(c.k.nama)}${c.k.foto ? ' (ganti foto)' : ''}</option>`).join('')}</select></div></div>`).join('')
+    + `<div class="mt-2"><button type="button" class="btn btn-sm btn-primary-c me-2" onclick="simpanFotoMassal()">Simpan yang dicentang</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="tutupFotoMassal()">Batal</button></div>`;
+}
+function tutupFotoMassal(){
+  fotoAntre = [];
+  const box = document.getElementById('fotoHasil'); box.innerHTML = ''; box.classList.add('d-none');
+}
+function simpanFotoMassal(){
+  const box = document.getElementById('fotoHasil'), foto = new Map();
+  for (const c of box.querySelectorAll('[data-i]:checked')){
+    const id = box.querySelector(`[data-s="${c.dataset.i}"]`).value;
+    if (!id) continue;
+    if (foto.has(id)) return toast('⚠️ Ada dua foto untuk satu karyawan. Hapus salah satu centang.');
+    foto.set(id, fotoAntre[c.dataset.i].data);
   }
-  box.innerHTML = `<b>${esc(pesan)}</b>` + (gagal.length ? '<br>Dilewati:<br>' + gagal.map(esc).join('<br>') : '');
+  if (!foto.size) return toast('Belum ada foto yang dicentang.');
+  try {
+    const kars = DB.get('karyawan', []);
+    kars.forEach(k => { const f = foto.get(String(k.id)); if (f) k.foto = f; });
+    DB.set('karyawan', kars);
+    addLog('Upload Foto Massal', `${foto.size} foto karyawan diperbarui`);
+    tutupFotoMassal(); renderKaryawan(); toast(`✅ ${foto.size} foto tersimpan.`);
+  } catch(e){ toast('⚠️ Gagal menyimpan: ' + e.message); }
 }
 </script>
