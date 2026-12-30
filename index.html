@@ -1161,6 +1161,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <h6><i class="bi bi-people-fill me-1"></i> Database Profil Karyawan</h6>
           <div class="d-flex gap-2 flex-wrap">
             <button class="btn btn-sm btn-outline-success" onclick="document.getElementById('fotoMassal').click()"><i class="bi bi-images"></i> Upload Foto Massal</button>
+            <label class="small align-self-center"><input type="checkbox" id="fotoLangsung" checked> Langsung simpan yang cocok</label>
             <input type="file" id="fotoMassal" accept=".jpg,.jpeg,.png,.webp,.bmp,image/jpeg,image/png,image/webp,image/bmp" multiple hidden onchange="uploadFotoMassal(this)">
             <button class="btn btn-sm btn-outline-success perm-create" onclick="openImportModal()"><i class="bi bi-file-earmark-arrow-up"></i> Import Excel</button>
             <button class="btn btn-sm btn-outline-primary" onclick="exportKaryawanXLS()"><i class="bi bi-file-excel"></i> Export Excel</button>
@@ -9145,14 +9146,15 @@ function cariPemilikFoto(namaFile, kars){
   const cocokNip = nip.find(c => c.skor >= .75);
   if (cocokNip) {
     const kembar = nip.filter(c => c.skor >= cocokNip.skor - .05).length > 1;
-    return hasil(cocokNip, kembar ? 'periksa' : 'pasti', kembar ? 'Lebih dari satu orang mirip' : 'NIP dan nama cocok', !kembar);
+    return { ...hasil(cocokNip, kembar ? 'periksa' : 'pasti', kembar ? 'Lebih dari satu orang mirip' : 'NIP dan nama cocok', !kembar), otomatis: !kembar };
   }
-  if (!kata.length && nip.length === 1) return hasil(nip[0], 'pasti', 'NIP cocok', true);
+  if (!kata.length && nip.length === 1) return { ...hasil(nip[0], 'pasti', 'NIP cocok', true), otomatis:true };
   if (top && top.skor >= .75) {
     const yakin = top.skor >= .9 && beda >= .08;
-    return hasil(top, 'periksa', nip.length ? 'Nama cocok, tetapi NIP ini milik orang lain' : `Berdasarkan nama (${Math.round(top.skor * 100)}%)`, yakin && !nip.length);
+    const r = hasil(top, 'periksa', nip.length ? 'Nama cocok, tetapi NIP ini milik orang lain' : `Berdasarkan nama (${Math.round(top.skor * 100)}%)`, yakin && !nip.length);
+    return { ...r, otomatis: yakin };
   }
-  if (nip.length) return hasil(nip[0], 'periksa', 'Hanya NIP yang cocok, nama berbeda', false);
+  if (nip.length) return { ...hasil(nip[0], 'periksa', 'Hanya NIP yang cocok, nama berbeda', false), otomatis: nip.length === 1 };
   return hasil(null, 'gagal', 'Tidak ada yang cocok', false);
 }
 async function kecilkanFoto(file){
@@ -9179,10 +9181,23 @@ async function uploadFotoMassal(input){
     catch(e){ rusak.push(file.name); }
     await new Promise(r => setTimeout(r));
   }
+  let tersimpan = 0;
+  if (document.getElementById('fotoLangsung').checked){
+    const hitung = {};
+    fotoAntre.filter(f => f.otomatis).forEach(f => { const id = String(f.calon[0].k.id); hitung[id] = (hitung[id] || 0) + 1; });
+    const foto = new Map(), sudah = new Set();
+    fotoAntre.forEach(f => { const id = String(f.calon[0]?.k.id); if (f.otomatis && hitung[id] === 1){ foto.set(id, f.data); sudah.add(f); } });
+    if (foto.size && terapkanFoto(foto)){ tersimpan = foto.size; fotoAntre = fotoAntre.filter(f => !sudah.has(f)); }
+  }
+  tampilkanFoto(rusak, tersimpan);
+}
+function tampilkanFoto(rusak, tersimpan){
+  const box = document.getElementById('fotoHasil');
   const no = { periksa:0, gagal:1, pasti:2 };
   fotoAntre.sort((p, q) => no[p.status] - no[q.status]);
   const warna = { pasti:'success', periksa:'warning text-dark', gagal:'danger' };
-  box.innerHTML = `<div class="mb-2"><b>Periksa lalu simpan.</b> Hanya baris yang dicentang yang disimpan.</div>`
+  box.innerHTML = (tersimpan ? `<div class="mb-2">✅ <b>${tersimpan} foto langsung tersimpan.</b> <button type="button" class="btn btn-sm btn-outline-danger" onclick="urungkanFoto()">Urungkan</button></div>` : '')
+    + (fotoAntre.length ? `<div class="mb-2">${fotoAntre.length} foto perlu diperiksa. Hanya yang dicentang yang disimpan.<br><button type="button" class="btn btn-sm btn-outline-primary me-1" onclick="centangFoto(true)">Centang semua</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="centangFoto(false)">Hapus semua centang</button></div>` : '')
     + (rusak.length ? `<div class="text-danger">Tidak dapat dibaca: ${rusak.map(esc).join(', ')}</div>` : '')
     + fotoAntre.map((f, i) => `<div class="d-flex gap-2 align-items-center border-bottom py-2">
       <input type="checkbox" class="form-check-input" data-i="${i}" ${f.pilih ? 'checked' : ''} aria-label="Simpan">
@@ -9205,12 +9220,29 @@ function simpanFotoMassal(){
     foto.set(id, fotoAntre[c.dataset.i].data);
   }
   if (!foto.size) return toast('Belum ada foto yang dicentang.');
+  if (terapkanFoto(foto)){
+    tutupFotoMassal(); toast(`✅ ${foto.size} foto tersimpan.`);
+  }
+}
+let fotoLama = new Map();
+function terapkanFoto(foto){
   try {
-    const kars = DB.get('karyawan', []);
-    kars.forEach(k => { const f = foto.get(String(k.id)); if (f) k.foto = f; });
-    DB.set('karyawan', kars);
+    const kars = DB.get('karyawan', []), lama = new Map();
+    kars.forEach(k => { const f = foto.get(String(k.id)); if (f){ lama.set(String(k.id), k.foto || ''); k.foto = f; } });
+    DB.set('karyawan', kars); fotoLama = lama;
     addLog('Upload Foto Massal', `${foto.size} foto karyawan diperbarui`);
-    tutupFotoMassal(); renderKaryawan(); toast(`✅ ${foto.size} foto tersimpan.`);
-  } catch(e){ toast('⚠️ Gagal menyimpan: ' + e.message); }
+    renderKaryawan(); return true;
+  } catch(e){ toast('⚠️ Gagal menyimpan: ' + e.message); return false; }
+}
+function urungkanFoto(){
+  if (!fotoLama.size || !confirm(`Kembalikan ${fotoLama.size} foto ke sebelumnya?`)) return;
+  const kars = DB.get('karyawan', []);
+  kars.forEach(k => { if (fotoLama.has(String(k.id))) k.foto = fotoLama.get(String(k.id)); });
+  DB.set('karyawan', kars);
+  addLog('Upload Foto Massal', `${fotoLama.size} foto dikembalikan`);
+  fotoLama = new Map(); tutupFotoMassal(); renderKaryawan(); toast('Foto dikembalikan.');
+}
+function centangFoto(ya){
+  document.querySelectorAll('#fotoHasil [data-i]').forEach(c => c.checked = ya && !!document.querySelector(`#fotoHasil [data-s="${c.dataset.i}"]`).value);
 }
 </script>
