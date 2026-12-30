@@ -1673,8 +1673,10 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <button class="btn btn-sm btn-outline-primary" onclick="eksporDasborLogin()"><i class="bi bi-download"></i> CSV</button>
         </div>
         <div class="row g-2 mb-3" id="dlKartu"></div>
-        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Departemen</th><th>Karyawan</th><th>Sudah login</th><th>Belum</th><th>%</th><th>Berhasil</th><th>Gagal</th></tr></thead><tbody id="dlDept"></tbody></table></div>
+        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Departemen</th><th>Karyawan</th><th>Sudah login</th><th>Belum</th><th>%</th><th>Berhasil</th><th>Gagal</th><th>Aktivitas</th></tr></thead><tbody id="dlDept"></tbody></table></div>
         <div id="dlBelum" class="small mb-3"></div>
+        <h6 class="fw-bold">Rekap jenis aktivitas</h6>
+        <div class="mb-3" id="dlJenis"></div>
         <h6 class="fw-bold">Login gagal terbaru</h6>
         <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Username</th><th>Departemen</th><th>Alasan</th></tr></thead><tbody id="dlGagal"></tbody></table></div>
       </div>
@@ -9026,9 +9028,34 @@ addEventListener('load', () => { const x = document.createElement('script'); x.s
 
 <script>
 // v2.48.0: dasbor log login (password tidak pernah dicatat)
+function karAkun(u, kars){
+  if (!u) return null;
+  const n = String(u.username || '').trim().toLowerCase();
+  return kars.find(x => String(x.id) === String(u.karyawanId))
+    || (n ? kars.find(x => String(x.nip || '').trim().toLowerCase() === n || String(x.nik || '').trim() === n) : null);
+}
+function waktuLog(v){
+  const m = String(v).match(/(\d+)\/(\d+)\/(\d+)\D+(\d+)\D(\d+)\D(\d+)/);
+  return m ? new Date(+m[3], m[2]-1, +m[1], +m[4], +m[5], +m[6]).getTime() : 0;
+}
+// rekap = catatan login + Log Aktivitas lama (tanpa menghitung login yang sama dua kali)
+function dataLog(kars){
+  const users = DB.get('users', []);
+  const akun = n => users.find(u => String(u.username).toLowerCase() === String(n).toLowerCase());
+  const login = DB.get('login_log', []).map(x => ({ ...x }));
+  const aktivitas = DB.get('logs', []).map(l => {
+    const u = akun(l.username), k = karAkun(u, kars);
+    return { t: waktuLog(l.waktu), username: l.username, uid: u ? String(u.id ?? u.username) : '', karId: k ? k.id : '', dept: deptAkun(u, kars), jenis: l.aktivitas };
+  });
+  const baru = login.filter(x => x.ok);
+  aktivitas.filter(a => a.jenis === 'Login').forEach(a => {
+    if (!baru.some(x => x.uid === a.uid && Math.abs(x.t - a.t) < 5000)) login.push({ ...a, ok:true });
+  });
+  return { login, aktivitas };
+}
 function deptAkun(u, kars){
   if (!u) return 'Tidak dikenal';
-  const k = kars.find(x => String(x.id) === String(u.karyawanId));
+  const k = karAkun(u, kars);
   return (k && k.dept) || u.dept || 'Tanpa departemen';
 }
 function catatLogin(username, akun, ok, alasan){
@@ -9042,20 +9069,26 @@ let dlRows = [], dlOrang = {};
 function renderDasborLogin(){
   const hari = +document.getElementById('dlHari').value;
   const awal = new Date(); awal.setHours(0,0,0,0); awal.setDate(awal.getDate() - hari + 1);
-  const log = DB.get('login_log', []).filter(x => !hari || x.t >= awal.getTime()).sort((a,b) => b.t - a.t);
-  const kars = DB.get('karyawan', []), aktif = kars.filter(k => k.status === 'aktif');
+  const kars = DB.get('karyawan', []), semua = dataLog(kars);
+  const masukPeriode = x => !hari || x.t >= awal.getTime();
+  const log = semua.login.filter(masukPeriode).sort((a,b) => b.t - a.t), akt = semua.aktivitas.filter(masukPeriode);
+  const aktif = kars.filter(k => k.status === 'aktif');
   const masuk = new Set(log.filter(x => x.ok && x.karId !== '').map(x => String(x.karId)));
   if (!hari) DB.get('users', []).forEach(u => { if (u.lastLogin && u.karyawanId != null) masuk.add(String(u.karyawanId)); });
   const m = new Map();
-  const baris = d => m.get(d) || m.set(d, { dept:d, total:0, sudah:0, ok:0, gagal:0 }).get(d);
+  const baris = d => m.get(d) || m.set(d, { dept:d, total:0, sudah:0, ok:0, gagal:0, akt:0 }).get(d);
   dlOrang = {};
   aktif.forEach(k => { const d = k.dept || 'Tanpa departemen', r = baris(d); r.total++; if (masuk.has(String(k.id))) r.sudah++; else (dlOrang[d] ||= []).push(k.nama); });
   log.forEach(x => baris(x.dept)[x.ok ? 'ok' : 'gagal']++);
+  akt.forEach(x => baris(x.dept).akt++);
+  const jenis = {};
+  akt.forEach(x => jenis[x.jenis] = (jenis[x.jenis] || 0) + 1);
+  document.getElementById('dlJenis').innerHTML = Object.entries(jenis).sort((a,b) => b[1] - a[1]).map(([j,n]) => `<span class="badge bg-secondary me-1 mb-1">${esc(j)}: ${n}</span>`).join('') || 'Tidak ada aktivitas pada periode ini.';
   dlRows = [...m.values()].sort((a,b) => a.dept.localeCompare(b.dept));
   const jml = f => dlRows.reduce((n,r) => n + r[f], 0), total = jml('total'), sudah = jml('sudah');
   const kartu = [['Departemen berhasil login', dlRows.filter(r => r.sudah || r.ok).length], ['Karyawan sudah login', `${sudah} / ${total}`], ['Belum login', total - sudah], ['Login berhasil', jml('ok')], ['Login gagal', jml('gagal')], ['Departemen ada gagal login', dlRows.filter(r => r.gagal).length]];
   document.getElementById('dlKartu').innerHTML = kartu.map(([l,v],i) => `<div class="col-6 col-md-4"><div class="stat-card ${['','c2','c3','c4'][i%4]}"><div><div class="lbl">${l}</div><div class="val">${v}</div></div></div></div>`).join('');
-  document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td></tr>`).join('') || '<tr><td colspan="7">Belum ada data.</td></tr>';
+  document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td><td>${r.akt}</td></tr>`).join('') || '<tr><td colspan="8">Belum ada data.</td></tr>';
   document.getElementById('dlBelum').innerHTML = '';
   document.getElementById('dlGagal').innerHTML = log.filter(x => !x.ok).slice(0,20).map(x => `<tr><td>${new Date(x.t).toLocaleString('id-ID')}</td><td>${esc(x.username)}</td><td>${esc(x.dept)}</td><td>${esc(x.alasan)}</td></tr>`).join('') || '<tr><td colspan="4">Tidak ada.</td></tr>';
 }
@@ -9065,7 +9098,7 @@ function lihatBelumLogin(i){
 }
 function eksporDasborLogin(){
   const q = v => '"' + String(v).replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
-  const csv = [['Departemen','Karyawan','Sudah login','Belum','Berhasil','Gagal'], ...dlRows.map(r => [r.dept, r.total, r.sudah, r.total - r.sudah, r.ok, r.gagal])].map(b => b.map(q).join(',')).join('\r\n');
+  const csv = [['Departemen','Karyawan','Sudah login','Belum','Berhasil','Gagal','Aktivitas'], ...dlRows.map(r => [r.dept, r.total, r.sudah, r.total - r.sudah, r.ok, r.gagal, r.akt])].map(b => b.map(q).join(',')).join('\r\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type:'text/csv' })); a.download = `Dasbor_Login_${todayStr()}.csv`; a.click();
 }
