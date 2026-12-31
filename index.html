@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.53.2';
+const APP_VER = '2.54.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -1179,6 +1179,11 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
             <div class="col-6 col-md-2"><select class="form-select" id="fStatusAktif" onchange="renderKaryawan()"><option value="">Semua Status</option><option value="aktif">Aktif</option><option value="nonaktif">Nonaktif / Keluar</option></select></div>
             <div class="col-6 col-md-2"><select class="form-select" id="fSort" onchange="renderKaryawan()"><option value="nama">Urut: Nama A–Z</option><option value="nip">Urut: NIP</option><option value="masuk_baru">Masuk Terbaru</option><option value="masuk_lama">Masa Kerja Terlama</option></select></div>
           </div>
+          <div class="d-flex flex-wrap gap-2 mb-2">
+            <select class="form-select form-select-sm" style="width:auto" id="fLengkap" onchange="renderKaryawan()" aria-label="Kelengkapan data"><option value="">Semua kelengkapan</option></select>
+            <button type="button" class="btn btn-sm btn-outline-primary" onclick="unduhKurang()"><i class="bi bi-download"></i> Unduh kekurangan (CSV)</button>
+          </div>
+          <div class="small mb-2" id="infoLengkap"></div>
           <div class="small text-muted mb-2" id="karCount"></div>
           <div class="table-responsive">
             <table class="table">
@@ -3590,9 +3595,10 @@ function getFilteredKaryawan(){
   const fsk = document.getElementById('fStatusKar')?.value || '';
   const fst = document.getElementById('fStatusAktif')?.value || '';
   const sort = document.getElementById('fSort')?.value || 'nama';
+  const fl = document.getElementById('fLengkap')?.value || '';
   let list = DB.get('karyawan', []).filter(a => {
     const hay = [a.nama, a.nip, a.nik, a.dept, a.bagian, a.jabatan, a.hp].join(' ').toLowerCase();
-    return (!q || hay.includes(q)) && (!fd || a.dept === fd) && (!fsk || a.statusKar === fsk) && (!fst || a.status === fst);
+    return (!q || hay.includes(q)) && (!fd || a.dept === fd) && (!fsk || a.statusKar === fsk) && (!fst || a.status === fst) && (!fl || (fl === 'ada' ? kurangDari(a).length : kosong(a[fl])));
   });
   const sorters = {
     nama: (a,b) => (a.nama||'').localeCompare(b.nama||''),
@@ -9284,4 +9290,35 @@ function centangFoto(ya){
 <script>/* v2.53.1: nomor versi tampil di halaman login, sidebar, dan judul tab */
 document.title += ' · v' + APP_VER;
 document.querySelectorAll('.login-card, #sidebar').forEach(el => el.insertAdjacentHTML('beforeend', `<div class="text-center small py-2" style="opacity:.75">Versi ${APP_VER}</div>`));
+</script>
+
+<script>
+// v2.54.0: filter kelengkapan data karyawan
+const WAJIB = { foto:'Foto', alamat:'Alamat', domisili:'Domisili', kodePos:'Kode Pos', tempatLahir:'Tempat Lahir', tglLahir:'Tgl Lahir', agama:'Agama', statusNikah:'Status Nikah', golDarah:'Gol. Darah', pendidikan:'Pendidikan', hp:'No. HP', email:'Email', daruratNama:'Kontak Darurat', daruratHp:'HP Darurat', bank:'Bank', rek:'No. Rekening', npwp:'NPWP', bpjsTk:'BPJS TK', bpjsKes:'BPJS Kes', waris:'Ahli Waris', idAbsen:'ID Absen' };
+const kosong = v => ['', '-'].includes(String(v ?? '').trim());
+const kurangDari = a => Object.keys(WAJIB).filter(f => kosong(a[f]));
+function pilihKurang(f){ document.getElementById('fLengkap').value = f; renderKaryawan(); }
+function unduhKurang(){
+  const q = v => '"' + String(v ?? '').replace(/^[=+@-]/, "'$&").replace(/"/g, '""') + '"';
+  const f = document.getElementById('fLengkap').value;
+  const rows = getFilteredKaryawan().filter(a => kurangDari(a).length).map(a => [a.nip, a.nama, a.dept, kurangDari(a).map(x => WAJIB[x]).join('; ')]);
+  if (!rows.length) return toast('Tidak ada data yang kurang pada filter ini.');
+  const el = document.createElement('a');
+  el.href = URL.createObjectURL(new Blob(['\ufeff' + [['NIP','Nama','Departemen','Data belum diisi'], ...rows].map(r => r.map(q).join(',')).join('\r\n')], { type:'text/csv' }));
+  el.download = `Data_Belum_Lengkap${f ? '_' + f : ''}_${todayStr()}.csv`; el.click();
+}
+(function(){
+  const gambar = renderKaryawan;
+  renderKaryawan = function(){
+    gambar.apply(this, arguments);
+    const sel = document.getElementById('fLengkap'), pilih = sel.value;
+    sel.value = ''; const dasar = getFilteredKaryawan(); sel.value = pilih;
+    const n = Object.keys(WAJIB).map(f => [f, dasar.filter(a => kosong(a[f])).length]).filter(x => x[1]);
+    const daftar = getFilteredKaryawan().filter(a => kurangDari(a).length);
+    const buka = document.querySelector('#infoLengkap details')?.open;
+    document.getElementById('infoLengkap').innerHTML = n.map(([f,j]) => `<button type="button" class="btn btn-sm ${pilih === f ? 'btn-danger' : 'btn-outline-danger'} py-0 me-1 mb-1" onclick="pilihKurang('${pilih === f ? '' : f}')">${WAJIB[f]}: ${j}</button>`).join('')
+      + (daftar.length ? `<details ${buka ? 'open' : ''}><summary>Rincian kekurangan (${daftar.length} karyawan)</summary><div style="max-height:220px;overflow:auto">${daftar.map(a => `<div class="border-bottom py-1"><b>${esc(a.nip)} ${esc(a.nama)}</b>: ${kurangDari(a).map(f => WAJIB[f]).join(', ')}</div>`).join('')}</div></details>` : '');
+  };
+})();
+document.getElementById('fLengkap').insertAdjacentHTML('beforeend', '<option value="ada">Belum lengkap (apa saja)</option>' + Object.entries(WAJIB).map(([f,l]) => `<option value="${f}">Tanpa ${l}</option>`).join(''));
 </script>
