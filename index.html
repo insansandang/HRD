@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.56.0';
+const APP_VER = '2.57.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -3621,7 +3621,7 @@ function renderKaryawan(){
     const av = a.foto ? `<img src="${a.foto}">` : esc((a.nama||'?')[0].toUpperCase());
     const kontrakInfo = a.tglAkhirKontrak ? `<div class="small text-muted">s/d ${tglID(a.tglAkhirKontrak)}</div>` : '';
     return `<tr>
-      <td><div class="avatar-sm">${av}</div></td>
+      <td><div class="avatar-sm">${av}</div>${canE && a.foto ? `<button type="button" class="btn btn-sm btn-link text-danger p-0" onclick="hapusFotoKar(${a.id})">Hapus foto</button>` : ''}</td>
       <td><code>${esc(a.nip)}</code></td>
       <td><div class="fw-bold">${esc(a.nama)}</div><div class="small text-muted">NIK: ${esc(a.nik)} • ${a.jk==='L'?'Laki-laki':'Perempuan'}</div></td>
       <td><div>${esc(a.tempatLahir || '-')}, ${tglID(a.tglLahir)}</div><div class="small text-muted">Umur: ${hitungUmur(a.tglLahir)}</div></td>
@@ -9360,22 +9360,42 @@ function simpanApk(){
 
 <script>
 // v2.56.0: karyawan mengajukan foto, admin menyetujui / minta perbaikan / menolak
-const aturanFoto = () => DB.get('aturanFoto', { aktif:false, latar:'Merah', warna:'#c00000', ketentuan:'Wajib memakai seragam kerja, wajah menghadap depan dan terlihat jelas.' });
+const aturanFoto = () => DB.get('aturanFoto', { aktif:true, latar:'Merah', warna:'#c00000', ketentuan:'Wajib memakai seragam kerja, wajah menghadap depan dan terlihat jelas.' });
 let fotoDraf = '';
-document.getElementById('sec-profilsaya').insertAdjacentHTML('afterbegin', '<div id="ajuanSaya"></div>');
-document.getElementById('sec-karyawan').insertAdjacentHTML('afterbegin', '<div id="ajuanAdmin"></div>');
-
+function modalFoto(id, judul){
+  let m = document.getElementById(id);
+  if (!m){
+    document.body.insertAdjacentHTML('beforeend', `<div class="modal fade" id="${id}" tabindex="-1"><div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content"><div class="modal-header"><h5 class="modal-title">${judul}</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button></div><div class="modal-body"></div></div></div></div>`);
+    m = document.getElementById(id);
+  }
+  return m;
+}
+const bandingFoto = (lama, baru) => `<div class="d-flex gap-3 justify-content-center text-center small my-2">${[['Sebelum', lama], ['Terbaru', baru]].map(([l, src]) => `<div><b>${l}</b><br>${src ? `<img src="${esc(src)}" width="120" height="160" alt="Foto ${l}" style="object-fit:cover;border:1px solid #888">` : '<div class="d-flex align-items-center justify-content-center" style="width:120px;height:160px;border:1px dashed #888">Belum ada</div>'}</div>`).join('')}</div>`;
+document.querySelector('#sec-profilsaya button[onclick="openModalGantiPass()"]').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-success fw-bold" onclick="bukaGantiFoto()"><i class="bi bi-camera-fill me-1"></i> Ganti Foto</button>');
+document.querySelector('#sec-karyawan button[onclick="openImportModal()"]').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-warning" id="btnSetujuFoto" onclick="bukaPersetujuanFoto()"></button>');
+function bukaGantiFoto(){
+  if (!karyawanSaya()) return toast('⚠️ Akun ini belum terhubung ke data karyawan. Hubungi admin.');
+  if (!aturanFoto().aktif) return toast('⛔ Ganti foto sedang dinonaktifkan admin.');
+  renderAjuanSaya();
+  bootstrap.Modal.getOrCreateInstance(document.getElementById('modalFotoSaya')).show();
+}
+function bukaPersetujuanFoto(){
+  if (!profilIsAdmin()) return toast('⛔ Hanya Admin.');
+  const m = modalFoto('modalSetujuFoto', 'Persetujuan Foto');
+  renderAjuanAdmin();
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
 function renderAjuanSaya(){
-  const box = document.getElementById('ajuanSaya'), r = aturanFoto(), a = karyawanSaya();
+  const box = modalFoto('modalFotoSaya', 'Ganti Foto Profil').querySelector('.modal-body'), r = aturanFoto(), a = karyawanSaya();
   fotoDraf = '';
   if (!r.aktif || !a) return box.innerHTML = '';
   const x = DB.get('foto_ajuan', []).find(f => String(f.karId) === String(a.id));
   const status = x ? { menunggu:['warning','Menunggu persetujuan admin'], disetujui:['success','Foto disetujui'], perbaiki:['info','Perlu diperbaiki'], ditolak:['danger','Ditolak'] }[x.status] : null;
-  box.innerHTML = `<div class="panel mb-3 p-3"><h6 class="fw-bold">Ganti Foto Profil</h6>
+  box.innerHTML = `<div>
     ${status ? `<div class="alert alert-${status[0]} py-2 small">${status[1]}${x.catatan ? ': ' + esc(x.catatan) : ''}</div>` : ''}
     <div class="small mb-2"><b>Ketentuan wajib:</b> <span style="white-space:pre-line">${esc(r.ketentuan)}</span><br>Latar foto: <span style="display:inline-block;width:14px;height:14px;border:1px solid #888;background:${esc(r.warna)}"></span> <b>${esc(r.latar)}</b></div>
     <input type="file" class="form-control form-control-sm mb-2" accept="image/jpeg,image/png,image/webp,image/bmp" onchange="pilihFotoAjuan(this)" aria-label="Pilih foto">
-    <img id="ajuanPratinjau" class="d-none mb-2" width="90" height="120" alt="Pratinjau">
+    <div id="ajuanBanding">${bandingFoto(a.foto, x && x.status === 'menunggu' ? x.foto : '')}</div>
     <label class="small d-block mb-2"><input type="checkbox" id="ajuanSetuju"> Saya memakai seragam kerja dan latar ${esc(r.latar)} sesuai ketentuan</label>
     <button type="button" class="btn btn-sm btn-primary-c" onclick="kirimFotoAjuan()">Kirim untuk disetujui</button></div>`;
 }
@@ -9383,7 +9403,7 @@ async function pilihFotoAjuan(input){
   const file = input.files[0]; if (!file) return;
   try {
     fotoDraf = await kecilkanFoto(file);
-    const img = document.getElementById('ajuanPratinjau'); img.src = fotoDraf; img.classList.remove('d-none');
+    document.getElementById('ajuanBanding').innerHTML = bandingFoto(karyawanSaya()?.foto, fotoDraf);
   } catch(e){ fotoDraf = ''; toast('⚠️ Gambar tidak dapat dibaca.'); }
 }
 function kirimFotoAjuan(){
@@ -9398,20 +9418,23 @@ function kirimFotoAjuan(){
   renderAjuanSaya(); toast('✅ Foto dikirim, menunggu persetujuan admin.');
 }
 function renderAjuanAdmin(){
-  const box = document.getElementById('ajuanAdmin');
-  if (!profilIsAdmin()) return box.innerHTML = '';
+  const tombol = document.getElementById('btnSetujuFoto');
+  tombol.style.display = profilIsAdmin() ? '' : 'none';
+  tombol.innerHTML = `<i class="bi bi-person-check"></i> Persetujuan Foto <span class="badge bg-danger">${DB.get('foto_ajuan', []).filter(f => f.status === 'menunggu').length}</span>`;
+  const m = document.getElementById('modalSetujuFoto');
+  if (!m || !profilIsAdmin()) return;
+  const box = m.querySelector('.modal-body');
   const r = aturanFoto(), kars = DB.get('karyawan', []), antre = DB.get('foto_ajuan', []).filter(f => f.status === 'menunggu');
   const buka = box.querySelector('details')?.open;
-  box.innerHTML = `<details class="panel mb-3 p-3" ${buka ? 'open' : ''}><summary class="fw-bold">Aturan &amp; Persetujuan Foto ${antre.length ? `<span class="badge bg-danger">${antre.length}</span>` : ''}</summary>
+  box.innerHTML = `<details class="mb-2" ${buka ? 'open' : ''}><summary class="fw-bold">Aturan foto (seragam &amp; latar)</summary>
     <label class="small d-block my-2"><input type="checkbox" id="arAktif" ${r.aktif ? 'checked' : ''}> Karyawan boleh mengajukan ganti foto</label>
     <textarea class="form-control form-control-sm mb-2" id="arKetentuan" rows="2" aria-label="Ketentuan foto">${esc(r.ketentuan)}</textarea>
-    <div class="d-flex gap-2 mb-3"><input class="form-control form-control-sm" id="arLatar" value="${esc(r.latar)}" aria-label="Nama latar"><input type="color" id="arWarna" value="${esc(r.warna)}" aria-label="Warna latar"><button type="button" class="btn btn-sm btn-primary-c" onclick="simpanAturanFoto()">Simpan</button></div>`
+    <div class="d-flex gap-2 mb-3"><input class="form-control form-control-sm" id="arLatar" value="${esc(r.latar)}" aria-label="Nama latar"><input type="color" id="arWarna" value="${esc(r.warna)}" aria-label="Warna latar"><button type="button" class="btn btn-sm btn-primary-c" onclick="simpanAturanFoto()">Simpan</button></div></details>`
     + (antre.map(f => { const k = kars.find(x => String(x.id) === String(f.karId)); if (!k) return '';
-      return `<div class="border-top py-2"><b>${esc(k.nip)} ${esc(k.nama)}</b><div class="d-flex gap-3 my-2 small">
-        <div>Lama<br>${k.foto ? `<img src="${esc(k.foto)}" width="75" height="100" alt="Foto lama">` : '-'}</div><div>Baru<br><img src="${esc(f.foto)}" width="75" height="100" alt="Foto baru"></div></div>
+      return `<div class="border-top py-2"><b>${esc(k.nip)} ${esc(k.nama)}</b>${bandingFoto(k.foto, f.foto)}
         <button type="button" class="btn btn-sm btn-success me-1" onclick="putusFoto('${esc(String(f.id))}','disetujui')">Setujui &amp; timpa</button>
         <button type="button" class="btn btn-sm btn-warning me-1" onclick="putusFoto('${esc(String(f.id))}','perbaiki')">Perbaiki</button>
-        <button type="button" class="btn btn-sm btn-outline-danger" onclick="putusFoto('${esc(String(f.id))}','ditolak')">Tolak</button></div>`; }).join('') || '<div class="small">Tidak ada pengajuan.</div>') + '</details>';
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="putusFoto('${esc(String(f.id))}','ditolak')">Tolak</button></div>`; }).join('') || '<div class="small">Tidak ada pengajuan.</div>');
 }
 function simpanAturanFoto(){
   if (!profilIsAdmin()) return;
@@ -9430,6 +9453,7 @@ function putusFoto(id, status){
   }
   const kars = DB.get('karyawan', []), k = kars.find(x => String(x.id) === String(f.karId));
   if (!k) return;
+  if (status === 'disetujui' && !confirm(`Timpa foto ${k.nama} dengan foto terbaru?`)) return;
   if (status === 'disetujui'){ k.foto = f.foto; DB.set('karyawan', kars); }
   Object.assign(f, { status, catatan, foto:'' });
   DB.set('foto_ajuan', list);
@@ -9437,8 +9461,16 @@ function putusFoto(id, status){
   renderKaryawan();
 }
 (function(){
-  const profil = renderProfilSaya, daftar = renderKaryawan;
-  renderProfilSaya = function(){ const h = profil.apply(this, arguments); renderAjuanSaya(); return h; };
+  const daftar = renderKaryawan;
+  
   renderKaryawan = function(){ const h = daftar.apply(this, arguments); renderAjuanAdmin(); return h; };
 })();
+function hapusFotoKar(id){
+  if (!canAccess('karyawan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const kars = DB.get('karyawan', []), k = kars.find(x => String(x.id) === String(id));
+  if (!k || !k.foto || !confirm(`Hapus foto ${k.nama}?`)) return;
+  k.foto = ''; DB.set('karyawan', kars);
+  addLog('Hapus Foto', `${k.nama} (${k.nip})`);
+  renderKaryawan(); toast('Foto dihapus.');
+}
 </script>
