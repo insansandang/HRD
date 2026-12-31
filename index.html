@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.60.0';
+const APP_VER = '2.60.1';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9606,20 +9606,20 @@ function warnaGrafik(){
     brutal:['#ffd400','#ff4fa3','#2563ff','#00c853','#ff6d00'], clay:['#f9a8d4','#93c5fd','#86efac','#fcd34d','#c4b5fd'], aurora:['#a855f7','#0ea5e9','#34d399','#6366f1','#2dd4bf'] })[ui]
     || [v('--navy'), v('--gold'), '#10b981', '#ef4444', '#8b5cf6'];
 }
+// hanya dataset yang diubah: menulis ulang chart.options membuat Chart.js berulang tanpa henti
 const PLUGIN_GAYA = { id:'gayaUI', beforeUpdate(chart){
-  const teks = document.documentElement.style.getPropertyValue('--uiTeks') || '#111827', ui = document.documentElement.dataset.ui;
-  const o = chart.options, garis = permukaan() === '#ffffff' ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.18)', p = warnaGrafik();
-  const huruf = Math.round(12 * teksAtur().skala / 100);
-  Object.values(o.scales || {}).forEach(s => { s.ticks = Object.assign(s.ticks || {}, { color:teks, font:{ size:huruf } }); s.grid = Object.assign(s.grid || {}, { color:garis }); });
-  if (o.plugins?.legend) o.plugins.legend.labels = Object.assign(o.plugins.legend.labels || {}, { color:teks, font:{ size:huruf } });
-  if (!ui || ui === 'bawaan') return; // gaya bawaan memakai warna grafik asli
-  const bulat = ['doughnut','pie','polarArea'].includes(chart.config.type);
-  chart.data.datasets.forEach((d, i) => {
-    d.backgroundColor = bulat || chart.data.datasets.length === 1 ? (chart.data.labels || []).map((_, j) => p[j % p.length]) : p[i % p.length];
-    d.borderColor = ui === 'brutal' ? '#000' : p[i % p.length];
-    d.borderWidth = ui === 'brutal' ? 3 : bulat ? 0 : 2;
-    d.borderRadius = ['brutal','minimal','retro'].includes(ui) ? 0 : ['clay','bento','liquid','spatial'].includes(ui) ? 16 : 6;
-  });
+  try {
+    const ui = document.documentElement.dataset.ui, p = warnaGrafik();
+    const bulat = ['doughnut','pie','polarArea'].includes(chart.config.type);
+    chart.data.datasets.forEach((d, i) => {
+      d._asli ||= { backgroundColor:d.backgroundColor, borderColor:d.borderColor, borderWidth:d.borderWidth, borderRadius:d.borderRadius };
+      if (!ui || ui === 'bawaan') return Object.entries(d._asli).forEach(([k,v]) => v === undefined ? delete d[k] : d[k] = v);
+      d.backgroundColor = bulat || chart.data.datasets.length === 1 ? (chart.data.labels || []).map((_, j) => p[j % p.length]) : p[i % p.length];
+      d.borderColor = ui === 'brutal' ? '#000' : p[i % p.length];
+      d.borderWidth = ui === 'brutal' ? 3 : bulat ? 0 : 2;
+      d.borderRadius = ['brutal','minimal','retro'].includes(ui) ? 0 : ['clay','bento','liquid','spatial'].includes(ui) ? 16 : 6;
+    });
+  } catch(e){ console.error(e); }
 }};
 let grafikSiap = false;
 function terapkanTeks(){
@@ -9633,7 +9633,10 @@ function terapkanTeks(){
   h.style.setProperty('--uiSkala', t.skala / 100);
   if (window.Chart){
     if (!grafikSiap){ Chart.register(PLUGIN_GAYA); grafikSiap = true; }
-    Object.values(Chart.instances).forEach(c => c.update());
+    Chart.defaults.color = warna;
+    Chart.defaults.borderColor = dasar === '#ffffff' ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.18)';
+    Chart.defaults.font.size = Math.round(12 * t.skala / 100);
+    Object.values(Chart.instances).forEach(c => { try { c.update(); } catch(e){ console.error(e); } });
   }
 }
 function simpanTeks(){
