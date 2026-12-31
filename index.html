@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.53.1';
+const APP_VER = '2.53.2';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -1681,8 +1681,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div id="dlBelum" class="small mb-3"></div>
         <h6 class="fw-bold">Rekap jenis aktivitas</h6>
         <div class="mb-3" id="dlJenis"></div>
-        <h6 class="fw-bold">Login gagal terbaru</h6>
-        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Username</th><th>Departemen</th><th>Alasan</th><th>IP / Perangkat</th></tr></thead><tbody id="dlGagal"></tbody></table></div>
+        
       </div>
       <div class="panel">
         <div class="panel-head">
@@ -1690,7 +1689,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
           <button class="btn btn-sm btn-outline-danger perm-delete" onclick="clearLogs()"><i class="bi bi-trash"></i> Bersihkan Log</button>
         </div>
         <div class="panel-body">
-          <div class="table-responsive">
+          <div class="table-responsive" style="max-height:60vh;overflow:auto">
             <table class="table">
               <thead><tr><th>Waktu</th><th>Username</th><th>Nama</th><th>Role</th><th>Aktivitas</th><th>Keterangan</th><th>IP</th><th>Perangkat / Browser</th></tr></thead>
               <tbody id="tblLogs"></tbody>
@@ -6166,7 +6165,8 @@ function unduhLaporan(){
 }
 
 function renderLogs(){
-  const logs = DB.get('logs', []);
+  const gagal = DB.get('login_log', []).filter(x => !x.ok).map(x => ({ ...x, waktu: new Date(x.t).toLocaleString('id-ID'), nama:'-', role:'-', aktivitas:'Login Gagal', ket: x.alasan + ' (' + x.dept + ')' }));
+  const logs = [...DB.get('logs', []), ...gagal].sort((a,b) => waktuLog(b.waktu) - waktuLog(a.waktu));
   const kar = DB.get('karyawan', []), users = DB.get('users', []);
   const orang = l => {
     const u = users.find(x => x.username === l.username);
@@ -6176,7 +6176,7 @@ function renderLogs(){
     `<tr><td class="small">${esc(l.waktu)}</td><td><code>${esc(l.username)}</code></td><td>${(k => `<div class="d-flex align-items-center gap-2">${k && k.foto ? `<img src="${k.foto}" alt="Foto ${esc(l.nama)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;cursor:zoom-in">` : `<i class="bi bi-person-circle fs-2"></i>`}<div><div class="fw-bold">${esc(l.nama)}</div><div class="small text-muted">${esc((k && k.dept) || '-')}</div></div></div>`)(orang(l))}</td><td><span class="badge-soft info">${esc(l.role)}</span></td><td class="fw-bold">${esc(l.aktivitas)}</td><td class="small">${esc(l.ket)}</td><td class="small">${esc(l.ip || '-')}</td><td class="small">${esc([l.hp, l.browser].filter(Boolean).join(' · ') || '-')}</td></tr>`
   ).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">Belum ada log aktivitas</td></tr>';
 }
-function clearLogs(){ if (confirm('Kosongkan log?')){ DB.set('logs', []); renderLogs(); } }
+function clearLogs(){ if (confirm('Kosongkan log?')){ DB.set('logs', []); DB.set('login_log', DB.get('login_log', []).filter(x => x.ok)); renderLogs(); } }
 
 function exportKaryawanXLS(){
   const rows = getFilteredKaryawan().map(a => ({
@@ -9108,7 +9108,6 @@ function renderDasborLogin(){
   document.getElementById('dlKartu').innerHTML = kartu.map(([l,v],i) => `<div class="col-6 col-md-4"><div class="stat-card ${['','c2','c3','c4'][i%4]}"><div><div class="lbl">${l}</div><div class="val">${v}</div></div></div></div>`).join('');
   document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td><td>${r.akt}</td></tr>`).join('') || '<tr><td colspan="8">Belum ada data.</td></tr>';
   document.getElementById('dlBelum').innerHTML = '';
-  document.getElementById('dlGagal').innerHTML = log.filter(x => !x.ok).slice(0,20).map(x => `<tr><td>${new Date(x.t).toLocaleString('id-ID')}</td><td>${esc(x.username)}</td><td>${esc(x.dept)}</td><td>${esc(x.alasan)}</td><td>${esc([x.ip, x.hp, x.browser].filter(Boolean).join(' · ') || '-')}</td></tr>`).join('') || '<tr><td colspan="5">Tidak ada.</td></tr>';
 }
 function lihatBelumLogin(i){
   const d = dlRows[i].dept;
