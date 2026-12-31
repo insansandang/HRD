@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.54.1';
+const APP_VER = '2.55.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9323,4 +9323,37 @@ function unduhKurang(){
   };
 })();
 document.getElementById('fLengkap').insertAdjacentHTML('beforeend', '<option value="ada">Belum lengkap (apa saja)</option>' + Object.entries(WAJIB).map(([f,l]) => `<option value="${f}">Tanpa ${l}</option>`).join(''));
+</script>
+
+<script>
+// v2.55.0: unduhan APK. File disimpan di Supabase Storage, aplikasi menyimpan link-nya.
+const APK_AWAL = SUPABASE_URL + '/storage/v1/object/public/';
+const apkSah = u => String(u || '').startsWith(APK_AWAL) && /\.apk$/i.test(u) && !u.includes('..');
+document.getElementById('sec-pengaturan').insertAdjacentHTML('afterbegin', `<div class="panel mb-3 p-3"><h6 class="fw-bold"><i class="bi bi-android2 me-1"></i> Aplikasi Android (APK)</h6>
+  <input class="form-control form-control-sm mb-2" id="apkUrl" placeholder="${APK_AWAL}apk/hris.apk" aria-label="Link APK">
+  <input class="form-control form-control-sm mb-2" id="apkVersi" placeholder="Versi APK, mis. 1.0.0" aria-label="Versi APK">
+  <input class="form-control form-control-sm mb-2" id="apkCatatan" placeholder="Catatan untuk karyawan (opsional)" aria-label="Catatan">
+  <div><button type="button" class="btn btn-sm btn-primary-c" onclick="simpanApk()">Simpan link APK</button></div></div>`);
+document.getElementById('sec-profilsaya').insertAdjacentHTML('afterbegin', '<div id="apkUnduh"></div>');
+function simpanApk(){
+  if (!canAccess('pengaturan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const g = id => document.getElementById(id).value.trim(), url = g('apkUrl');
+  if (url && !apkSah(url)) return toast('⚠️ Link harus Public URL Supabase proyek ini dan berakhiran .apk');
+  DB.set('apk', { url, versi: g('apkVersi'), catatan: g('apkCatatan') });
+  addLog('Atur APK', url ? 'Versi ' + g('apkVersi') : 'Link dihapus');
+  toast('✅ Tersimpan.');
+}
+(function(){
+  const atur = loadPengaturan, profil = renderProfilSaya;
+  loadPengaturan = function(){
+    atur.apply(this, arguments);
+    const a = DB.get('apk', {});
+    document.getElementById('apkUrl').value = a.url || ''; document.getElementById('apkVersi').value = a.versi || ''; document.getElementById('apkCatatan').value = a.catatan || '';
+  };
+  renderProfilSaya = function(){
+    const a = DB.get('apk', {});
+    document.getElementById('apkUnduh').innerHTML = apkSah(a.url) ? `<div class="panel mb-3 p-3 d-flex flex-wrap gap-2 align-items-center"><div class="me-auto"><b>Aplikasi Android ${esc(a.versi)}</b><div class="small">${esc(a.catatan)}</div></div><a class="btn btn-sm btn-success" href="${esc(a.url)}" download rel="noopener"><i class="bi bi-download me-1"></i> Download APK</a></div>` : '';
+    return profil.apply(this, arguments);
+  };
+})();
 </script>
