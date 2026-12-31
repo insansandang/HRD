@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.57.0';
+const APP_VER = '2.58.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9473,4 +9473,42 @@ function hapusFotoKar(id){
   addLog('Hapus Foto', `${k.nama} (${k.nip})`);
   renderKaryawan(); toast('Foto dihapus.');
 }
+</script>
+
+<script>
+// v2.58.0: Kepala Bagian / Kepala Departemen melihat absensi departemennya sendiri
+function kepalaDept(){
+  const a = karyawanSaya();
+  return a && a.status === 'aktif' && a.dept && /kepala\s*(bagian|dep)|^\s*(kabag|kadep|kadept)\b/i.test(a.jabatan || '') ? a : null;
+}
+function bukaAbsenTim(){
+  const saya = kepalaDept();
+  if (!saya) return toast('⛔ Khusus Kepala Bagian / Kepala Departemen.');
+  const m = modalFoto('modalAbsenTim', 'Absensi Departemen');
+  m.querySelector('.modal-dialog').classList.add('modal-lg');
+  m.querySelector('.modal-body').innerHTML = `<div class="fw-bold mb-2">${esc(saya.dept)}</div>
+    <div class="d-flex gap-2 mb-2"><input type="month" class="form-control form-control-sm" id="timBulan" value="${todayStr().slice(0,7)}" onchange="renderAbsenTim()" aria-label="Bulan"><input type="search" class="form-control form-control-sm" id="timCari" placeholder="Cari nama / NIP" oninput="renderAbsenTim()"></div>
+    <div id="timIsi"></div>`;
+  renderAbsenTim();
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function renderAbsenTim(){
+  const saya = kepalaDept(); if (!saya) return;
+  const bulan = document.getElementById('timBulan').value, q = document.getElementById('timCari').value.trim().toLowerCase();
+  const kars = DB.get('karyawan', []).filter(k => k.status === 'aktif' && normTeks(k.dept) === normTeks(saya.dept) && `${k.nama} ${k.nip}`.toLowerCase().includes(q))
+    .sort((a,b) => String(a.nama).localeCompare(String(b.nama)));
+  const per = new Map(kars.map(k => [String(k.id), []]));
+  DB.get('absensi', []).forEach(r => { if (String(r.tgl).startsWith(bulan)) per.get(String(r.karId))?.push(r); });
+  document.getElementById('timIsi').innerHTML = kars.map(k => {
+    const rows = per.get(String(k.id)).map(r => absEfektif(r, k)).sort((a,b) => String(a.tgl).localeCompare(String(b.tgl)));
+    const hadir = rows.filter(r => STATUS_HADIR.includes(r.status)).length, telat = rows.filter(r => r.telatMnt > 0).length;
+    return `<details class="border-bottom py-1"><summary><b>${esc(k.nama)}</b> <span class="small">${esc(k.nip)} · Hadir ${hadir} · Terlambat ${telat} · Lainnya ${rows.length - hadir}</span></summary>
+      <div class="table-responsive"><table class="table table-sm small"><thead><tr><th>Tanggal</th><th>Masuk</th><th>Pulang</th><th>Status</th><th>Telat</th><th>Pulang cepat</th></tr></thead><tbody>${rows.map(r => `<tr><td>${tglID(r.tgl)}</td><td>${esc(r.jamIn || '-')}</td><td>${esc(r.jamOut || '-')}</td><td>${esc(r.status || '-')}</td><td>${r.telatMnt > 0 ? r.telatMnt + ' mnt' : '-'}</td><td>${r.cepatMnt > 0 ? r.cepatMnt + ' mnt' : '-'}</td></tr>`).join('') || '<tr><td colspan="6">Belum ada data.</td></tr>'}</tbody></table></div></details>`;
+  }).join('') || '<div>Tidak ada karyawan.</div>';
+}
+document.querySelector('#sec-profilsaya button[onclick="openModalGantiPass()"]').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-info fw-bold" id="btnAbsenTim" style="display:none" onclick="bukaAbsenTim()"><i class="bi bi-people-fill me-1"></i> Absensi Departemen</button>');
+(function(){
+  const profil = renderProfilSaya;
+  renderProfilSaya = function(){ const h = profil.apply(this, arguments); document.getElementById('btnAbsenTim').style.display = kepalaDept() ? '' : 'none'; return h; };
+})();
 </script>
