@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.58.0';
+const APP_VER = '2.60.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9511,4 +9511,149 @@ document.querySelector('#sec-profilsaya button[onclick="openModalGantiPass()"]')
   const profil = renderProfilSaya;
   renderProfilSaya = function(){ const h = profil.apply(this, arguments); document.getElementById('btnAbsenTim').style.display = kepalaDept() ? '' : 'none'; return h; };
 })();
+</script>
+
+<script>
+// v2.59.0: 16 Gaya UI, terpisah dari pengatur warna (warna tetap dari tema)
+const GAYA_UI = [['bawaan','Bawaan'],['glass','Glassmorphism'],['liquid','Liquid Glass'],['story','Scrollytelling'],['parallax','Parallax Scrolling'],['bento','Bento Grid'],['kinetic','Kinetic Typography'],['neu','Neumorphism'],['clay','Claymorphism'],['brutal','Neo-Brutalism'],['aurora','Aurora UI'],['neon','Dark Neon / Cyberpunk'],['spatial','Spatial UI'],['skeu','Skeuomorphism'],['minimal','Minimalism Swiss'],['retro','Retro Y2K'],['magnet','Micro-interaction & Magnetic']];
+(function(){
+  const K = ':is(.panel,.stat-card,.info-box,.login-card,.modal-content)', B = '.btn:not(.btn-close,.btn-link)', I = ':is(.form-control,.form-select)';
+  const g = (id, sel, css) => `html[data-ui="${id}"] ${sel}{${css}}`;
+  const kartu = (id, css) => g(id, K, css), tombol = (id, css) => g(id, B, css), isian = (id, css) => g(id, I, css);
+  const latar = (id, css) => g(id, 'body', `background:${css}!important;background-attachment:fixed!important`);
+  const kaca = 'background:color-mix(in srgb,#fff 55%,transparent)!important;border:1px solid rgba(255,255,255,.7)!important;backdrop-filter:blur(8px);box-shadow:0 8px 30px rgba(0,0,0,.14)!important';
+  const warnaWarni = 'linear-gradient(135deg,color-mix(in srgb,var(--navy) 45%,#fff),color-mix(in srgb,var(--gold) 55%,#fff),#f3c4e8)';
+  const css = [
+    latar('glass', warnaWarni), kartu('glass', kaca + ';border-radius:20px!important'), g('glass', '.stat-card *', 'color:var(--navy)!important'),
+    latar('liquid', 'radial-gradient(circle at 15% 20%,color-mix(in srgb,var(--gold) 60%,#fff),transparent 45%),radial-gradient(circle at 85% 70%,color-mix(in srgb,var(--navy) 50%,#fff),transparent 50%),var(--bg)'),
+    kartu('liquid', kaca + ';border-radius:30px 18px 30px 18px!important;box-shadow:inset 2px 2px 6px #fff,inset -2px -2px 8px rgba(0,0,0,.08),0 10px 30px rgba(0,0,0,.15)!important;transition:border-radius .4s'),
+    g('liquid', K + ':hover', 'border-radius:18px 30px 18px 30px!important'), tombol('liquid', 'border-radius:999px!important;box-shadow:inset 0 3px 5px rgba(255,255,255,.5),0 4px 10px rgba(0,0,0,.18)'), g('liquid', '.stat-card *', 'color:var(--navy)!important'),
+    kartu('story', 'border-radius:4px 24px 24px 4px!important;border-left:6px solid var(--gold)!important'),
+    `@supports (animation-timeline:view()){${g('story', '.section :is(.panel,.stat-card)', 'animation:uiMuncul linear both;animation-timeline:view();animation-range:entry 0% entry 45%')}}`,
+    latar('parallax', 'var(--bg)'), kartu('parallax', 'box-shadow:0 18px 40px rgba(0,0,0,.18)!important;border-radius:16px!important'),
+    kartu('bento', 'border-radius:28px!important;border:2px solid color-mix(in srgb,var(--navy) 18%,transparent)!important;box-shadow:none!important;transition:scale .2s'), g('bento', ':is(.stat-card,.info-box):hover', 'scale:1.025'), g('bento', '.stat-card', 'min-height:130px'),
+    g('kinetic', '#pageTitle', 'font-size:clamp(24px,6vw,48px);font-weight:900;text-transform:uppercase;animation:uiGeser 3s ease-in-out infinite alternate'), g('kinetic', '.panel-head h6', 'font-weight:900;text-transform:uppercase;transition:letter-spacing .3s'), g('kinetic', '.panel:hover .panel-head h6', 'letter-spacing:.14em'),
+    latar('neu', 'var(--bg)'), kartu('neu', 'background:var(--bg)!important;border:0!important;border-radius:22px!important;box-shadow:8px 8px 18px rgba(0,0,0,.16),-8px -8px 18px rgba(255,255,255,.8)!important'),
+    tombol('neu', 'border-radius:14px!important;box-shadow:4px 4px 8px rgba(0,0,0,.18),-4px -4px 8px rgba(255,255,255,.8)'), g('neu', B + ':active', 'box-shadow:inset 4px 4px 8px rgba(0,0,0,.25)'), isian('neu', 'border:0!important;box-shadow:inset 3px 3px 7px rgba(0,0,0,.15),inset -3px -3px 7px #fff!important'), g('neu', '.stat-card *', 'color:var(--navy)!important'),
+    kartu('clay', 'border:0!important;border-radius:36px!important;box-shadow:inset 0 8px 14px rgba(255,255,255,.65),inset 0 -8px 14px rgba(0,0,0,.08),0 16px 28px color-mix(in srgb,var(--navy) 28%,transparent)!important'),
+    tombol('clay', 'border-radius:999px!important;box-shadow:inset 0 4px 6px rgba(255,255,255,.45),0 6px 12px rgba(0,0,0,.18)'), isian('clay', 'border-radius:20px!important'),
+    latar('brutal', 'color-mix(in srgb,var(--gold) 35%,#fff)'), kartu('brutal', 'border:4px solid #000!important;border-radius:0!important;box-shadow:6px 6px 0 #000!important'),
+    tombol('brutal', 'border:3px solid #000!important;border-radius:0!important;box-shadow:4px 4px 0 #000;font-weight:800'), g('brutal', B + ':hover', 'translate:2px 2px;box-shadow:2px 2px 0 #000'), isian('brutal', 'border:3px solid #000!important;border-radius:0!important'),
+    latar('aurora', 'var(--bg)'), g('aurora', '#uiLatar', 'display:block;background:radial-gradient(circle at 20% 30%,#a855f780,transparent 40%),radial-gradient(circle at 80% 30%,#0ea5e970,transparent 40%),radial-gradient(circle at 50% 80%,#34d39980,transparent 40%);animation:uiAurora 16s ease-in-out infinite alternate'), kartu('aurora', 'border-radius:20px!important;box-shadow:0 10px 30px rgba(80,60,160,.18)!important'),
+    'html[data-ui="neon"]{--bg:#09090b!important;--nm:#141419!important;--tx:#e8faff!important;--tx2:#9fb3c8!important;color-scheme:dark}',
+    latar('neon', '#09090b'), g('neon', K, 'background:#141419!important;color:#e8faff!important;border:1px solid #22d3ee!important;box-shadow:0 0 12px #22d3ee66,0 0 24px #e879f933!important'),
+    g('neon', ':is(.panel,.stat-card,.info-box,.modal-content,.login-card) :is(h1,h2,h3,h4,h5,h6,label,.val,.lbl,.text-muted,summary)', 'color:#e8faff!important'), g('neon', '.table', '--bs-table-bg:transparent;--bs-table-color:#e8faff;color:#e8faff'), g('neon', I, 'background-color:#0d0d12!important;color:#e8faff!important;border-color:#22d3ee!important'), g('neon', '#pageTitle', 'color:#22d3ee!important;text-shadow:0 0 10px #22d3ee'),
+    latar('spatial', 'linear-gradient(160deg,color-mix(in srgb,var(--navy) 35%,#fff),var(--bg))'), kartu('spatial', kaca + ';border-radius:32px!important;box-shadow:0 30px 60px rgba(0,0,0,.22)!important;transition:transform .3s'), g('spatial', ':is(.stat-card,.info-box):hover', 'transform:perspective(700px) rotateX(5deg) translateY(-6px)'), g('spatial', '.stat-card *', 'color:var(--navy)!important'),
+    latar('skeu', 'repeating-linear-gradient(90deg,#d5d7da 0 1px,#c6c9cd 1px 3px)'), kartu('skeu', 'background:linear-gradient(#fdfdfd,#dfe2e6)!important;border:1px solid #888!important;border-radius:10px!important;box-shadow:inset 0 1px 0 #fff,0 5px 12px rgba(0,0,0,.35)!important'),
+    tombol('skeu', 'background-image:linear-gradient(rgba(255,255,255,.4),rgba(0,0,0,.12));border:1px solid #555!important;box-shadow:inset 0 1px 0 rgba(255,255,255,.6),0 2px 3px rgba(0,0,0,.4)'), g('skeu', B + ':active', 'box-shadow:inset 0 3px 6px rgba(0,0,0,.45)'), g('skeu', '.stat-card *', 'color:#222!important'),
+    latar('minimal', '#fff'), kartu('minimal', 'background:#fff!important;border:0!important;border-top:2px solid #111!important;border-radius:0!important;box-shadow:none!important'), tombol('minimal', 'border-radius:0!important;box-shadow:none'), isian('minimal', 'border-radius:0!important'), g('minimal', '.stat-card *', 'color:#111!important'),
+    latar('retro', 'radial-gradient(color-mix(in srgb,var(--navy) 30%,transparent) 1.5px,transparent 1.5px) 0 0/18px 18px,var(--bg)'), g('retro', 'body,html[data-ui="retro"] body :is(h1,h2,h3,h4,h5,h6,.btn,input,select,td,th)', 'font-family:"Courier New",monospace!important'), kartu('retro', 'border:3px outset #c9c9d6!important;border-radius:0!important;box-shadow:4px 4px 0 rgba(0,0,0,.35)!important'), g('retro', '.panel-head', 'background:linear-gradient(90deg,var(--navy),var(--gold))!important'), g('retro', '.panel-head *', 'color:#fff!important'), tombol('retro', 'border:3px outset #ddd!important;border-radius:0!important'),
+    kartu('magnet', 'border-radius:18px!important'), tombol('magnet', 'transition:translate .2s,box-shadow .35s!important;border-radius:999px!important'), g('magnet', B + ':hover', 'box-shadow:inset 0 -3em 0 rgba(0,0,0,.18)'),
+    '#uiLatar{display:none;position:fixed;inset:-10%;z-index:-1;pointer-events:none}',
+    '@keyframes uiMuncul{from{opacity:.2;translate:-40px 0}to{opacity:1;translate:0 0}}@keyframes uiGeser{to{translate:14px 0}}@keyframes uiAurora{to{transform:translate(6%,-5%) scale(1.1)}}',
+    g('parallax', '#uiLatar', 'display:block;inset:0;background:radial-gradient(circle at 20% 20%,color-mix(in srgb,var(--gold) 45%,transparent) 0 90px,transparent 92px) 0 var(--geser,0)/420px 420px,radial-gradient(circle at 70% 60%,color-mix(in srgb,var(--navy) 22%,transparent) 0 130px,transparent 132px) 0 calc(var(--geser,0px)*2)/560px 560px'),
+    '@media (prefers-reduced-motion:reduce){html[data-ui] *{animation:none!important}}'
+  ].join('\n');
+  document.head.insertAdjacentHTML('beforeend', `<style id="cssGayaUI">${css}</style>`);
+  document.body.insertAdjacentHTML('afterbegin', '<div id="uiLatar" aria-hidden="true"></div>');
+  addEventListener('scroll', () => { if (document.documentElement.dataset.ui === 'parallax') document.getElementById('uiLatar').style.setProperty('--geser', (-scrollY * .25) + 'px'); }, { passive:true });
+  let aktif = null;
+  document.addEventListener('pointermove', e => {
+    if (document.documentElement.dataset.ui !== 'magnet') return;
+    const t = e.target.closest?.(B);
+    if (aktif && aktif !== t) aktif.style.translate = '';
+    aktif = t;
+    if (t){ const r = t.getBoundingClientRect(); t.style.translate = `${(e.clientX - r.left - r.width/2) * .15}px ${(e.clientY - r.top - r.height/2) * .25}px`; }
+  }, { passive:true });
+})();
+function terapkanGaya(){
+  const id = DB.get('gayaUI', 'bawaan'), h = document.documentElement;
+  h.dataset.ui = id;
+  if (id === 'neon') h.setAttribute('data-bs-theme', 'dark'); else h.removeAttribute('data-bs-theme');
+  document.querySelectorAll('[data-gaya]').forEach(b => { const on = b.dataset.gaya === id; b.className = `btn btn-sm w-100 ${on ? 'btn-primary-c' : 'btn-outline-secondary'}`; b.setAttribute('aria-pressed', on); });
+}
+function pilihGaya(id){
+  if (!canAccess('pengaturan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  DB.set('gayaUI', id); terapkanGaya(); addLog('Ganti Gaya UI', id);
+}
+document.querySelector('#sec-pengaturan > .row').insertAdjacentHTML('afterbegin', `<div class="col-12"><div class="panel p-3"><h6 class="fw-bold"><i class="bi bi-grid-1x2-fill me-1"></i> Gaya UI (berlaku di semua halaman)</h6><div class="row g-2">${GAYA_UI.map(([id,n]) => `<div class="col-6 col-md-3"><button type="button" data-gaya="${id}" onclick="pilihGaya('${id}')">${n}</button></div>`).join('')}</div></div></div>`);
+(function(){ const warna = applyTema; applyTema = function(){ warna.apply(this, arguments); terapkanGaya(); }; })();
+Store.siap.then(() => terapkanGaya());
+</script>
+
+<script>
+// v2.60.0: warna & ukuran huruf, kontras otomatis, grafik mengikuti Gaya UI
+const teksAtur = () => DB.get('teksUI', { mode:'auto', warna:'#111827', skala:100 });
+const terang = h => { const [r,g,b] = hexRgb(h).map(v => (v /= 255) <= .03928 ? v/12.92 : ((v+.055)/1.055)**2.4); return .2126*r + .7152*g + .0722*b; };
+const kontras = (a, b) => (Math.max(terang(a), terang(b)) + .05) / (Math.min(terang(a), terang(b)) + .05);
+const permukaan = () => document.documentElement.dataset.ui === 'neon' ? '#141419' : '#ffffff';
+(function(){
+  const isi = ':is(.section,.modal-content) :is(h1,h2,h3,h4,h5,h6,p,label,li,td,summary,b,.lbl,.val,.text-muted,.small,.form-text,.panel-body,.stat-card div):not(.badge,.alert,.alert *,.btn,.btn *,.text-danger,.text-success,#slipGajiModalBody *)';
+  document.head.insertAdjacentHTML('beforeend', `<style id="cssTeks">
+  html[data-ui] ${isi}, html[data-ui] #pageTitle{color:var(--uiTeks)!important;text-shadow:none!important;opacity:1!important}
+  html[data-ui] :is(.panel-head){background:transparent!important}
+  html[data-ui] .table{--bs-table-color:var(--uiTeks);--bs-table-bg:transparent}
+  html[data-ui] .table thead th{background:var(--navy)!important;color:var(--uiKepala)!important}
+  html[data-ui] :is(.form-control,.form-select){color:var(--uiTeks)!important;background-color:var(--uiIsian)!important}
+  html[data-ui]:is([data-ui="glass"],[data-ui="liquid"],[data-ui="spatial"]) :is(.panel,.stat-card,.info-box,.modal-content){background:rgba(255,255,255,.88)!important}
+  html[data-ui] :is(.section,.modal-body:not(#slipGajiModalBody)){zoom:var(--uiSkala,1)}
+  </style>`);
+})();
+function warnaGrafik(){
+  const v = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const ui = document.documentElement.dataset.ui;
+  return ({ neon:['#22d3ee','#e879f9','#a3e635','#facc15','#fb7185'], minimal:['#111111','#dc2626','#6b7280','#9ca3af','#d1d5db'],
+    brutal:['#ffd400','#ff4fa3','#2563ff','#00c853','#ff6d00'], clay:['#f9a8d4','#93c5fd','#86efac','#fcd34d','#c4b5fd'], aurora:['#a855f7','#0ea5e9','#34d399','#6366f1','#2dd4bf'] })[ui]
+    || [v('--navy'), v('--gold'), '#10b981', '#ef4444', '#8b5cf6'];
+}
+const PLUGIN_GAYA = { id:'gayaUI', beforeUpdate(chart){
+  const teks = document.documentElement.style.getPropertyValue('--uiTeks') || '#111827', ui = document.documentElement.dataset.ui;
+  const o = chart.options, garis = permukaan() === '#ffffff' ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.18)', p = warnaGrafik();
+  const huruf = Math.round(12 * teksAtur().skala / 100);
+  Object.values(o.scales || {}).forEach(s => { s.ticks = Object.assign(s.ticks || {}, { color:teks, font:{ size:huruf } }); s.grid = Object.assign(s.grid || {}, { color:garis }); });
+  if (o.plugins?.legend) o.plugins.legend.labels = Object.assign(o.plugins.legend.labels || {}, { color:teks, font:{ size:huruf } });
+  if (!ui || ui === 'bawaan') return; // gaya bawaan memakai warna grafik asli
+  const bulat = ['doughnut','pie','polarArea'].includes(chart.config.type);
+  chart.data.datasets.forEach((d, i) => {
+    d.backgroundColor = bulat || chart.data.datasets.length === 1 ? (chart.data.labels || []).map((_, j) => p[j % p.length]) : p[i % p.length];
+    d.borderColor = ui === 'brutal' ? '#000' : p[i % p.length];
+    d.borderWidth = ui === 'brutal' ? 3 : bulat ? 0 : 2;
+    d.borderRadius = ['brutal','minimal','retro'].includes(ui) ? 0 : ['clay','bento','liquid','spatial'].includes(ui) ? 16 : 6;
+  });
+}};
+let grafikSiap = false;
+function terapkanTeks(){
+  const t = teksAtur(), h = document.documentElement, dasar = permukaan();
+  const auto = kontras('#111827', dasar) > kontras('#f1f5f9', dasar) ? '#111827' : '#f1f5f9';
+  const warna = t.mode === 'kustom' && kontras(t.warna, dasar) >= 4.5 ? t.warna : auto;
+  const navy = getComputedStyle(h).getPropertyValue('--navy').trim() || '#202f67';
+  h.style.setProperty('--uiTeks', warna);
+  h.style.setProperty('--uiKepala', /^#[0-9a-f]{6}$/i.test(navy) && kontras(navy, '#111827') > kontras(navy, '#ffffff') ? '#111827' : '#ffffff');
+  h.style.setProperty('--uiIsian', dasar);
+  h.style.setProperty('--uiSkala', t.skala / 100);
+  if (window.Chart){
+    if (!grafikSiap){ Chart.register(PLUGIN_GAYA); grafikSiap = true; }
+    Object.values(Chart.instances).forEach(c => c.update());
+  }
+}
+function simpanTeks(){
+  if (!canAccess('pengaturan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const g = id => document.getElementById(id), t = { mode: g('tkMode').value, warna: g('tkWarna').value, skala: +g('tkSkala').value };
+  DB.set('teksUI', t); terapkanTeks();
+  if (t.mode === 'kustom' && kontras(t.warna, permukaan()) < 4.5) toast('⚠️ Warna itu kurang kontras, dipakai warna otomatis.');
+}
+document.querySelector('#sec-pengaturan > .row').children[0].insertAdjacentHTML('afterend', `<div class="col-12"><div class="panel p-3"><h6 class="fw-bold"><i class="bi bi-fonts me-1"></i> Huruf</h6><div class="row g-2 align-items-end">
+  <div class="col-6 col-md-3"><label class="form-label" for="tkMode">Warna huruf</label><select class="form-select" id="tkMode" onchange="simpanTeks()"><option value="auto">Otomatis (kontras)</option><option value="kustom">Pilih sendiri</option></select></div>
+  <div class="col-6 col-md-3"><label class="form-label" for="tkWarna">Warna pilihan</label><input type="color" class="form-control form-control-color w-100" id="tkWarna" onchange="document.getElementById('tkMode').value='kustom';simpanTeks()"></div>
+  <div class="col-12 col-md-6"><label class="form-label" for="tkSkala">Ukuran huruf</label><select class="form-select" id="tkSkala" onchange="simpanTeks()"><option value="90">Kecil (90%)</option><option value="100">Normal (100%)</option><option value="110">Besar (110%)</option><option value="120">Lebih besar (120%)</option><option value="130">Sangat besar (130%)</option></select></div></div></div></div>`);
+(function(){
+  const gaya = terapkanGaya, muat = loadPengaturan;
+  terapkanGaya = function(){ gaya.apply(this, arguments); terapkanTeks(); };
+  loadPengaturan = function(){
+    muat.apply(this, arguments);
+    const t = teksAtur();
+    document.getElementById('tkMode').value = t.mode; document.getElementById('tkWarna').value = t.warna; document.getElementById('tkSkala').value = t.skala;
+  };
+})();
+addEventListener('load', () => Store.siap.then(terapkanGaya));
 </script>
