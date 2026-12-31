@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.54.0';
+const APP_VER = '2.54.1';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -2858,6 +2858,7 @@ const PERANGKAT = (() => {
   return info;
 })();
 function addLog(aktivitas, ket){
+  if (aktivitas === 'Buka Menu' && ['Super Admin','Admin HRD'].includes(currentUser?.role)) return;
   const logs = DB.get('logs', []);
   logs.unshift({
     id: uid(),
@@ -6170,9 +6171,10 @@ function unduhLaporan(){
   addLog('Unduh Laporan',`${type}: ${_lapRows.length} baris`);
 }
 
+const roleAdmin = r => r === 'Super Admin' || r === 'Admin HRD';
 function renderLogs(){
   const gagal = DB.get('login_log', []).filter(x => !x.ok).map(x => ({ ...x, waktu: new Date(x.t).toLocaleString('id-ID'), nama:'-', role:'-', aktivitas:'Login Gagal', ket: x.alasan + ' (' + x.dept + ')' }));
-  const logs = [...DB.get('logs', []), ...gagal].sort((a,b) => waktuLog(b.waktu) - waktuLog(a.waktu));
+  const logs = [...DB.get('logs', []).filter(l => !roleAdmin(l.role)), ...gagal].sort((a,b) => waktuLog(b.waktu) - waktuLog(a.waktu));
   const kar = DB.get('karyawan', []), users = DB.get('users', []);
   const orang = l => {
     const u = users.find(x => x.username === l.username);
@@ -9067,7 +9069,7 @@ function dataLog(kars){
   const users = DB.get('users', []);
   const akun = n => users.find(u => String(u.username).toLowerCase() === String(n).toLowerCase());
   const login = DB.get('login_log', []).map(x => ({ ...x }));
-  const aktivitas = DB.get('logs', []).map(l => {
+  const aktivitas = DB.get('logs', []).filter(l => !roleAdmin(l.role)).map(l => {
     const u = akun(l.username), k = karAkun(u, kars);
     return { t: waktuLog(l.waktu), username: l.username, uid: u ? String(u.id ?? u.username) : '', karId: k ? k.id : '', dept: deptAkun(u, kars), jenis: l.aktivitas };
   });
