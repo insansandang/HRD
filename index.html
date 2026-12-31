@@ -17,16 +17,16 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.47.0';
+const APP_VER = '2.53.1';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
   const mem = new Map(); let db = null, antre = Promise.resolve();
-  const besar = k => k.includes('_absensi') || k.includes('__base_absensi');
+  const besar = k => k.includes('_absensi') || /(__base_|_db_)(absensi|karyawan|payroll_runs|logs|login_log)/.test(k);
   const tx = fn => antre = antre.then(() => new Promise((ok, gagal) => {
     const t = db.transaction('kv','readwrite'); fn(t.objectStore('kv'));
     t.oncomplete = ok; t.onabort = t.onerror = () => gagal(t.error);
-  })).catch(e => alert('Gagal menyimpan data absensi di perangkat: ' + (e && e.message)));
+  })).catch(e => alert('Gagal menyimpan data di perangkat: ' + (e && e.message)));
   const siap = new Promise(ok => {
     if (typeof indexedDB === 'undefined') return ok();
     const r = indexedDB.open('hris_store', 1);
@@ -1682,7 +1682,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <h6 class="fw-bold">Rekap jenis aktivitas</h6>
         <div class="mb-3" id="dlJenis"></div>
         <h6 class="fw-bold">Login gagal terbaru</h6>
-        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Username</th><th>Departemen</th><th>Alasan</th></tr></thead><tbody id="dlGagal"></tbody></table></div>
+        <div class="table-responsive"><table class="table table-sm"><thead><tr><th>Waktu</th><th>Username</th><th>Departemen</th><th>Alasan</th><th>IP / Perangkat</th></tr></thead><tbody id="dlGagal"></tbody></table></div>
       </div>
       <div class="panel">
         <div class="panel-head">
@@ -1692,7 +1692,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="panel-body">
           <div class="table-responsive">
             <table class="table">
-              <thead><tr><th>Waktu</th><th>Username</th><th>Nama</th><th>Role</th><th>Aktivitas</th><th>Keterangan</th></tr></thead>
+              <thead><tr><th>Waktu</th><th>Username</th><th>Nama</th><th>Role</th><th>Aktivitas</th><th>Keterangan</th><th>IP</th><th>Perangkat / Browser</th></tr></thead>
               <tbody id="tblLogs"></tbody>
             </table>
           </div>
@@ -2844,6 +2844,15 @@ function canAccess(menuId, action = 'v'){
   return !!(perms[menuId] && perms[menuId][action]);
 }
 const _rolesDiperiksa = {};
+const PERANGKAT = (() => {
+  const u = navigator.userAgent, ambil = r => (u.match(r) || [])[1];
+  const br = [['Edge',/Edg\w*\/(\d+)/],['Opera',/OPR\/(\d+)/],['Samsung Internet',/SamsungBrowser\/(\d+)/],['Firefox',/(?:Firefox|FxiOS)\/(\d+)/],['Chrome',/(?:Chrome|CriOS)\/(\d+)/],['Safari',/Version\/(\d+).*Safari/]].find(x => x[1].test(u));
+  const info = { ip:'', browser: br ? `${br[0]} ${ambil(br[1])}` : 'Lainnya',
+    hp: /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? 'Android' : /Windows/.test(u) ? 'PC Windows' : /Mac OS/.test(u) ? 'Mac' : 'Lainnya' };
+  navigator.userAgentData?.getHighEntropyValues(['model']).then(d => { if (d.model) info.hp += ' ' + d.model; }).catch(() => {});
+  fetch('https://api.ipify.org?format=json').then(r => r.json()).then(d => info.ip = String(d.ip).slice(0,45)).catch(() => {});
+  return info;
+})();
 function addLog(aktivitas, ket){
   const logs = DB.get('logs', []);
   logs.unshift({
@@ -2852,9 +2861,9 @@ function addLog(aktivitas, ket){
     username: currentUser ? currentUser.username : '-',
     nama: currentUser ? currentUser.nama : '-',
     role: currentUser ? currentUser.role : '-',
-    aktivitas, ket
+    aktivitas, ket, ...PERANGKAT
   });
-  if (logs.length > 500) logs.length = 500;
+  if (logs.length > 1000) logs.length = 1000;
   DB.set('logs', logs);
 }
 
@@ -3148,6 +3157,10 @@ function goPage(pageId){
   if (sec) sec.classList.add('active');
   const meta = MENU_CATALOG.find(m => m.id === pageId);
   document.getElementById('pageTitle').textContent = meta ? meta.label : pageId;
+  if (currentUser && goPage.terakhir !== currentUser.username + pageId){
+    goPage.terakhir = currentUser.username + pageId;
+    addLog('Buka Menu', meta ? meta.label : pageId);
+  }
   if (window.innerWidth < 992) document.getElementById('sidebar').classList.remove('show'), document.getElementById('overlay').classList.remove('show');
 
   if (pageId === 'dashboard') renderDashboard();
@@ -6160,8 +6173,8 @@ function renderLogs(){
     return kar.find(k => u && u.karyawanId && String(k.id) === String(u.karyawanId)) || kar.find(k => k.nip === l.username) || kar.find(k => k.nama === l.nama);
   };
   document.getElementById('tblLogs').innerHTML = logs.length ? logs.map(l =>
-    `<tr><td class="small">${esc(l.waktu)}</td><td><code>${esc(l.username)}</code></td><td>${(k => `<div class="d-flex align-items-center gap-2">${k && k.foto ? `<img src="${k.foto}" alt="Foto ${esc(l.nama)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;cursor:zoom-in">` : `<i class="bi bi-person-circle fs-2"></i>`}<div><div class="fw-bold">${esc(l.nama)}</div><div class="small text-muted">${esc((k && k.dept) || '-')}</div></div></div>`)(orang(l))}</td><td><span class="badge-soft info">${esc(l.role)}</span></td><td class="fw-bold">${esc(l.aktivitas)}</td><td class="small">${esc(l.ket)}</td></tr>`
-  ).join('') : '<tr><td colspan="6" class="text-center text-muted py-4">Belum ada log aktivitas</td></tr>';
+    `<tr><td class="small">${esc(l.waktu)}</td><td><code>${esc(l.username)}</code></td><td>${(k => `<div class="d-flex align-items-center gap-2">${k && k.foto ? `<img src="${k.foto}" alt="Foto ${esc(l.nama)}" style="width:38px;height:38px;border-radius:50%;object-fit:cover;cursor:zoom-in">` : `<i class="bi bi-person-circle fs-2"></i>`}<div><div class="fw-bold">${esc(l.nama)}</div><div class="small text-muted">${esc((k && k.dept) || '-')}</div></div></div>`)(orang(l))}</td><td><span class="badge-soft info">${esc(l.role)}</span></td><td class="fw-bold">${esc(l.aktivitas)}</td><td class="small">${esc(l.ket)}</td><td class="small">${esc(l.ip || '-')}</td><td class="small">${esc([l.hp, l.browser].filter(Boolean).join(' · ') || '-')}</td></tr>`
+  ).join('') : '<tr><td colspan="8" class="text-center text-muted py-4">Belum ada log aktivitas</td></tr>';
 }
 function clearLogs(){ if (confirm('Kosongkan log?')){ DB.set('logs', []); renderLogs(); } }
 
@@ -8049,6 +8062,7 @@ function lihatSlipGajiModal(runId){
   bootstrap.Modal.getOrCreateInstance(document.getElementById('modalSlipGajiView')).show();
   requestAnimationFrame(() => setTimeout(() => {
     isi.innerHTML = buildSlipGajiHTML(r);
+    addLog('Lihat Slip Gaji', String(r.nama || ''));
     isi.closest('.modal-dialog').classList.toggle('modal-xl', !!isi.querySelector('[data-upah]'));
   }, 0));
 }
@@ -9065,7 +9079,7 @@ function deptAkun(u, kars){
 function catatLogin(username, akun, ok, alasan){
   try {
     const log = DB.get('login_log', []);
-    log.push({ id: uid(), t: Date.now(), username: username.slice(0,60), uid: akun ? String(akun.id ?? akun.username) : '', karId: akun?.karyawanId ?? '', dept: deptAkun(akun, DB.get('karyawan', [])), ok, alasan });
+    log.push({ id: uid(), t: Date.now(), username: username.slice(0,60), uid: akun ? String(akun.id ?? akun.username) : '', karId: akun?.karyawanId ?? '', dept: deptAkun(akun, DB.get('karyawan', [])), ok, alasan, ...PERANGKAT });
     DB.set('login_log', log.sort((a,b) => a.t - b.t).slice(-3000));
   } catch(e) { console.error(e); }
 }
@@ -9094,7 +9108,7 @@ function renderDasborLogin(){
   document.getElementById('dlKartu').innerHTML = kartu.map(([l,v],i) => `<div class="col-6 col-md-4"><div class="stat-card ${['','c2','c3','c4'][i%4]}"><div><div class="lbl">${l}</div><div class="val">${v}</div></div></div></div>`).join('');
   document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td><td>${r.akt}</td></tr>`).join('') || '<tr><td colspan="8">Belum ada data.</td></tr>';
   document.getElementById('dlBelum').innerHTML = '';
-  document.getElementById('dlGagal').innerHTML = log.filter(x => !x.ok).slice(0,20).map(x => `<tr><td>${new Date(x.t).toLocaleString('id-ID')}</td><td>${esc(x.username)}</td><td>${esc(x.dept)}</td><td>${esc(x.alasan)}</td></tr>`).join('') || '<tr><td colspan="4">Tidak ada.</td></tr>';
+  document.getElementById('dlGagal').innerHTML = log.filter(x => !x.ok).slice(0,20).map(x => `<tr><td>${new Date(x.t).toLocaleString('id-ID')}</td><td>${esc(x.username)}</td><td>${esc(x.dept)}</td><td>${esc(x.alasan)}</td><td>${esc([x.ip, x.hp, x.browser].filter(Boolean).join(' · ') || '-')}</td></tr>`).join('') || '<tr><td colspan="5">Tidak ada.</td></tr>';
 }
 function lihatBelumLogin(i){
   const d = dlRows[i].dept;
@@ -9166,13 +9180,13 @@ function cariPemilikFoto(namaFile, kars){
 }
 async function kecilkanFoto(file){
   const img = await createImageBitmap(file);
-  const c = document.createElement('canvas'); c.width = 240; c.height = 320;
+  const c = document.createElement('canvas'); c.width = 180; c.height = 240;
   let sx = 0, sy = 0, sw = img.width, sh = img.height;
   if (sw / sh > .75){ sw = sh * .75; sx = (img.width - sw) / 2; }
   else { sh = sw / .75; sy = (img.height - sh) * .18; }
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,240,320);
-  g.drawImage(img, sx, sy, sw, sh, 0, 0, 240, 320); img.close();
-  return c.toDataURL('image/jpeg', .75);
+  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,180,240);
+  g.drawImage(img, sx, sy, sw, sh, 0, 0, 180, 240); img.close();
+  return c.toDataURL('image/jpeg', .65);
 }
 let fotoAntre = [];
 async function uploadFotoMassal(input){
@@ -9182,6 +9196,17 @@ async function uploadFotoMassal(input){
   const box = document.getElementById('fotoHasil'); box.classList.remove('d-none');
   const kars = DB.get('karyawan', []), rusak = [];
   fotoAntre = [];
+  // perkecil juga foto lama yang masih besar
+  const kecil = new Map();
+  for (const k of kars) if (String(k.foto).startsWith('data:') && k.foto.length > 20000) {
+    box.textContent = 'Mengecilkan foto lama…';
+    try { kecil.set(String(k.id), await kecilkanFoto(await (await fetch(k.foto)).blob())); } catch(e){}
+  }
+  if (kecil.size){
+    const kini = DB.get('karyawan', []);
+    kini.forEach(k => { if (kecil.has(String(k.id))){ k.foto = kecil.get(String(k.id)); } });
+    DB.set('karyawan', kini);
+  }
   for (const [i, file] of files.entries()){
     box.textContent = `Memproses ${i + 1} dari ${files.length} foto…`;
     try { fotoAntre.push({ file: file.name, data: await kecilkanFoto(file), ...cariPemilikFoto(file.name, kars) }); }
@@ -9255,4 +9280,9 @@ function urungkanFoto(){
 function centangFoto(ya){
   document.querySelectorAll('#fotoHasil [data-i]').forEach(c => c.checked = ya && !!document.querySelector(`#fotoHasil [data-s="${c.dataset.i}"]`).value);
 }
+</script>
+
+<script>/* v2.53.1: nomor versi tampil di halaman login, sidebar, dan judul tab */
+document.title += ' · v' + APP_VER;
+document.querySelectorAll('.login-card, #sidebar').forEach(el => el.insertAdjacentHTML('beforeend', `<div class="text-center small py-2" style="opacity:.75">Versi ${APP_VER}</div>`));
 </script>
