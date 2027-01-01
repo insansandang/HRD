@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.62.0';
+const APP_VER = '2.63.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9206,7 +9206,7 @@ async function kecilkanFoto(file){
   const c = document.createElement('canvas'); c.width = 180; c.height = 240;
   let sx = 0, sy = 0, sw = img.width, sh = img.height;
   if (sw / sh > .75){ sw = sh * .75; sx = (img.width - sw) / 2; }
-  else { sh = sw / .75; sy = (img.height - sh) * .18; }
+  else { sh = sw / .75; sy = (img.height - sh) * .03; }
   const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,180,240);
   g.drawImage(img, sx, sy, sw, sh, 0, 0, 180, 240); img.close();
   return c.toDataURL('image/jpeg', .65);
@@ -9741,11 +9741,11 @@ document.getElementById('cutiCari').closest('.row').insertAdjacentHTML('beforebe
 
 <script>
 // v2.62.0: cetak profil tampil di dalam halaman + grafik absensi & KPI
-function grafikProfil(judul, data){
+function grafikProfil(judul, data, maks = 100, warnaNilai = n => n >= 85 ? '#16a34a' : n >= 70 ? '#d97706' : '#dc2626'){
   const W = 360, x = i => 20 + i * 56;
-  return `<div style="break-inside:avoid;margin-top:14px"><b>${judul}</b><svg viewBox="0 0 ${W} 140" style="width:100%;max-width:520px;display:block">
+  return `<div class="grafik"><b>${judul}</b><svg viewBox="0 0 ${W} 140" style="width:100%;max-width:520px;display:block">
     <line x1="10" y1="118" x2="${W-6}" y2="118" stroke="#999"/>${data.map(([label, n], i) => {
-      const h = n == null ? 0 : Math.max(0, Math.min(100, n)), warna = h >= 85 ? '#16a34a' : h >= 70 ? '#d97706' : '#dc2626';
+      const h = n == null ? 0 : Math.max(0, Math.min(100, n / maks * 100)), warna = n == null ? '#999' : warnaNilai(n);
       return `<rect x="${x(i)}" y="${118-h}" width="34" height="${h}" fill="${warna}"/><text x="${x(i)+17}" y="${112-h}" font-size="10" text-anchor="middle">${n == null ? '-' : n}</text><text x="${x(i)+17}" y="132" font-size="10" text-anchor="middle">${label}</text>`;
     }).join('')}</svg></div>`;
 }
@@ -9763,6 +9763,22 @@ function nilaiProfil(a){
   const nilai = bulan.map(([b, l]) => [l, rata(kpi.filter(r => String(r.tgl).startsWith(b) && r.nilai != null).map(r => +r.nilai))]);
   return grafikProfil('Penilaian Absensi (6 bulan terakhir)', hadir) + grafikProfil('Nilai KPI (6 bulan terakhir)', nilai);
 }
+function kesehatanProfil(a){
+  // data medis: hanya pemilik profil, petugas klinik, atau Super Admin
+  if (!(String(karyawanSaya()?.id) === String(a.id) || canAccess('klinik','v') || currentUser.role === 'Super Admin')) return '';
+  const cek = DB.get('kes_cek', []).filter(c => String(c.karId) === String(a.id) && c.verifStatus !== 'rejected').sort((x,y) => String(x.periode).localeCompare(String(y.periode))).slice(-6);
+  const data = f => Array.from({ length:6 }, (_, i) => { const c = cek[i - (6 - cek.length)]; if (!c) return ['', null]; const n = f(c); return [String(c.periode), Number.isFinite(n) && n > 0 ? Math.round(n * 10) / 10 : null]; });
+  const batas = (hijau, oranye) => n => n <= hijau ? '#16a34a' : n <= oranye ? '#d97706' : '#dc2626';
+  const surat = DB.get('kes_surat', []).filter(x => String(x.karId) === String(a.id));
+  const sakit = Array.from({ length:6 }, (_, i) => { const d = new Date(new Date().getFullYear(), new Date().getMonth() - 5 + i, 1), b = `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`;
+    return [d.toLocaleString('id-ID', { month:'short' }), surat.filter(x => String(x.tanggal).startsWith(b)).reduce((t,x) => t + (+x.hari || 0), 0)]; });
+  return '<h5 class="judul-kes">Kesehatan</h5><div class="kisi">'
+    + grafikProfil('Hari sakit (SDL/SDP)', sakit, Math.max(5, ...sakit.map(x => x[1])), () => '#7c3aed')
+    + grafikProfil('Indeks Massa Tubuh', data(c => c.bb / ((c.tb / 100) ** 2)), 40, n => n >= 18.5 && n < 25 ? '#16a34a' : n < 30 ? '#d97706' : '#dc2626')
+    + grafikProfil('Tekanan darah sistolik', data(c => +c.sis), 200, batas(120, 139))
+    + grafikProfil('Gula darah puasa', data(c => +c.gdp), 250, batas(99, 125))
+    + grafikProfil('Kolesterol total', data(c => +c.kol), 350, batas(199, 239)) + '</div>';
+}
 function idBoleh(id){ return canAccess('karyawan','v') ? id : karyawanSaya()?.id; }
 (function(){
   const asli = cetakProfil, kartu = cetakKartu;
@@ -9778,14 +9794,14 @@ function idBoleh(id){ return canAccess('karyawan','v') ? id : karyawanSaya()?.id
     for (const id of ids){
       const a = kars.find(k => String(k.id) === String(id)); if (!a) continue;
       const h = halaman(a.id), isi = (h.match(/<body[^>]*>([\s\S]*)<\/body>/i) || [])[1];
-      if (isi) hal.push({ h, isi: isi + nilaiProfil(a) });
+      if (isi) hal.push({ h, isi: isi + `<div class="kisi">${nilaiProfil(a)}</div>` + kesehatanProfil(a) });
     }
     if (!hal.length) return toast('⚠️ Data karyawan tidak ditemukan. Hubungi HRD.');
     document.getElementById('profilView')?.remove();
     document.body.insertAdjacentHTML('beforeend', `<div id="profilView" style="position:fixed;inset:0;z-index:3000;background:#0f172a;display:flex;flex-direction:column;padding:8px;gap:8px">
       <div class="d-flex gap-2 justify-content-center"><button type="button" class="btn btn-light" onclick="document.getElementById('profilView').remove()">Tutup</button><button type="button" class="btn btn-primary" onclick="const w=document.querySelector('#profilView iframe').contentWindow;w.focus();w.print()">Cetak / Simpan PDF</button></div>
       <iframe title="Profil karyawan" style="flex:1;width:100%;background:#fff;border:0"></iframe></div>`);
-    const gaya = '<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar+.lembar{break-before:page;margin-top:24px}</style>';
+    const gaya = '<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar+.lembar{break-before:page;margin-top:24px}.emp-hero{background:linear-gradient(120deg,#4f46e5,#0ea5e9,#10b981)!important;align-items:center}.emp-hero .ph{width:90px!important;height:120px!important;flex:0 0 90px;border:3px solid #fff}.emp-hero .ph img{object-fit:cover;object-position:center top}.emp-quick{background:#fef3c7;border-color:#fbbf24!important;border-radius:10px}.info-grid>*{border:1px solid #c7d2fe!important}.info-grid>*>:first-child{background:#4f46e5!important;color:#fff!important}.info-grid>:nth-child(4n+2)>:first-child{background:#0891b2!important}.info-grid>:nth-child(4n+3)>:first-child{background:#059669!important}.info-grid>:nth-child(4n)>:first-child{background:#db2777!important}.kisi{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:10px;margin-top:12px}.grafik{break-inside:avoid;border:1px solid #c7d2fe;border-top:5px solid #6366f1;border-radius:10px;padding:8px;background:#f8faff}.judul-kes{margin-top:16px;color:#be185d}</style>';
     const kepala = hal[0].h.split(/<body/i)[0].replace(/<\/head>/i, gaya + '</head>');
     document.querySelector('#profilView iframe').srcdoc = kepala + '<body>' + hal.map(p => `<div class="lembar">${p.isi}</div>`).join('') + '</body></html>';
   };
