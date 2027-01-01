@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.63.0';
+const APP_VER = '2.64.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9823,4 +9823,117 @@ function cetakTerpilih(){
   tampilProfil(ids);
 }
 document.getElementById('btnSetujuFoto').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-primary-c" onclick="bukaCetakProfil()"><i class="bi bi-printer"></i> Cetak Profil</button>');
+</script>
+
+<script>
+// v2.64.0: potong cuti massal + laporan per periode
+const pcId = id => document.getElementById(id), pcNilai = id => pcId(id).value;
+const unik = v => [...new Set(v.filter(Boolean))].sort();
+function shiftTerakhir(){
+  const m = new Map(), kars = new Map(DB.get('karyawan', []).map(k => [String(k.id), k]));
+  [...DB.get('absensi', [])].sort((a,b) => String(a.tgl).localeCompare(String(b.tgl))).forEach(r => {
+    const k = kars.get(String(r.karId)); if (!k) return;
+    const s = absEfektif(r, k).shift || r.shift; if (s) m.set(String(r.karId), s);
+  });
+  return m;
+}
+const opsi = (semua, list) => `<option value="">${semua}</option>` + list.map(([v,l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+function bukaPotongCuti(){
+  if (!canAccess('cuti','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalPotongCuti', 'Potong Cuti Massal'), kars = DB.get('karyawan', []).filter(k => k.status === 'aktif');
+  m.querySelector('.modal-body').innerHTML = `
+    <div class="row g-2 mb-2"><div class="col-6"><label class="small" for="pcMulai">Mulai</label><input type="date" class="form-control" id="pcMulai" value="${todayStr()}" onchange="pcHitungHari()"></div>
+    <div class="col-6"><label class="small" for="pcSelesai">Selesai</label><input type="date" class="form-control" id="pcSelesai" value="${todayStr()}" onchange="pcHitungHari()"></div></div>
+    <label class="small" for="pcHari">Jumlah hari dipotong</label><input type="number" min="1" class="form-control mb-2" id="pcHari">
+    <input class="form-control mb-2" id="pcAlasan" placeholder="Alasan: gangguan produksi / libur hari besar" aria-label="Alasan">
+    <select class="form-select mb-2" id="pcKurang" aria-label="Jika saldo kurang"><option value="lewati">Saldo kurang: lewati</option><option value="sebagian">Saldo kurang: potong sebatas sisa</option></select>
+    <div class="row g-2 mb-2"><div class="col-4"><select class="form-select" id="pcDept" onchange="pcDaftar()" aria-label="Departemen">${opsi('Semua dept', unik(kars.map(k => k.dept)).map(d => [d,d]))}</select></div>
+    <div class="col-4"><select class="form-select" id="pcBagian" onchange="pcDaftar()" aria-label="Bagian">${opsi('Semua bagian', unik(kars.map(k => k.bagian)).map(d => [d,d]))}</select></div>
+    <div class="col-4"><select class="form-select" id="pcShift" onchange="pcDaftar()" aria-label="Shift">${opsi('Semua shift', Object.entries(SHIFT_LABEL))}</select></div></div>
+    <input type="search" class="form-control mb-1" placeholder="Cari nama / NIP" oninput="document.querySelectorAll('#pcList label').forEach(l => l.style.display = l.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none')">
+    <label class="d-block"><input type="checkbox" id="pcSemua" onchange="document.querySelectorAll('#pcList label').forEach(l => { if (l.style.display !== 'none') l.firstChild.checked = this.checked })"> <b>Centang semua yang tampil</b></label>
+    <div id="pcList" class="border rounded p-2 mb-2" style="max-height:200px;overflow:auto"></div>
+    <button type="button" class="btn btn-danger w-100" onclick="pcProses()">Potong cuti yang dicentang</button>`;
+  pcHitungHari(); pcDaftar();
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function pcHitungHari(){
+  let n = 0;
+  for (let d = new Date(pcNilai('pcMulai') + 'T12:00'), s = new Date(pcNilai('pcSelesai') + 'T12:00'); d <= s && n < 366; d.setDate(d.getDate() + 1)) if (d.getDay()) n++;
+  pcId('pcHari').value = n;
+}
+function pcDaftar(){
+  const dp = pcNilai('pcDept'), bg = pcNilai('pcBagian'), sh = pcNilai('pcShift'), shift = sh ? shiftTerakhir() : null;
+  pcId('pcSemua').checked = false;
+  pcId('pcList').innerHTML = DB.get('karyawan', []).filter(k => k.status === 'aktif' && (!dp || k.dept === dp) && (!bg || k.bagian === bg) && (!sh || shift.get(String(k.id)) === sh))
+    .map(k => `<label class="d-block small"><input type="checkbox" value="${esc(String(k.id))}"> ${esc(k.nip)} · ${esc(k.nama)} · ${esc(k.bagian || k.dept || '-')}</label>`).join('') || 'Tidak ada karyawan.';
+}
+function pcProses(){
+  if (!canAccess('cuti','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const mulai = pcNilai('pcMulai'), selesai = pcNilai('pcSelesai'), hari = Math.floor(+pcNilai('pcHari')), alasan = pcNilai('pcAlasan').trim();
+  const ids = new Set([...document.querySelectorAll('#pcList input:checked')].map(c => c.value));
+  if (!mulai || !selesai || selesai < mulai || !(hari > 0)) return toast('⚠️ Periksa tanggal dan jumlah hari.');
+  if (!alasan) return toast('⚠️ Isi alasan potong cuti.');
+  if (!ids.size) return toast('Belum ada karyawan yang dicentang.');
+  const cuti = DB.get('cuti', []), th = mulai.slice(0,4), baru = [], lewat = [], batch = 'PCM-' + Date.now(), dasar = Date.now() + 20000;
+  DB.get('karyawan', []).filter(k => ids.has(String(k.id))).forEach(k => {
+    const milik = cuti.filter(c => String(c.karId) === String(k.id) && c.status !== 'Ditolak');
+    if (milik.some(c => c.mulai <= selesai && c.selesai >= mulai)) return lewat.push(`${k.nama}: sudah ada cuti di tanggal itu`);
+    const hak = hitungInfoHakCuti(k), pakai = milik.filter(c => c.jenis === 'Cuti Tahunan' && String(c.mulai).startsWith(th)).reduce((s,c) => s + (+c.hari || 0), 0);
+    const sisa = hak.berhak ? Math.max(0, hak.kuota - pakai) : 0;
+    const n = sisa >= hari ? hari : (pcNilai('pcKurang') === 'sebagian' ? sisa : 0);
+    if (!n) return lewat.push(`${k.nama}: ${hak.berhak ? 'sisa ' + sisa + ' hari' : 'belum berhak cuti'}`);
+    baru.push({ id: dasar + baru.length, karId:k.id, nik:k.nik, nama:k.nama, dept:k.dept, bagian:k.bagian || '', jenis:'Cuti Tahunan', mulai, selesai, hari:n, alasan, status:'Disetujui', massal:batch, dibuat:todayStr(), oleh:currentUser.nama });
+  });
+  const info = lewat.length ? `\n\nDilewati ${lewat.length}:\n${lewat.slice(0,10).join('\n')}${lewat.length > 10 ? '\n…' : ''}` : '';
+  if (!baru.length) return alert('Tidak ada yang dipotong.' + info);
+  if (!confirm(`Potong cuti ${baru.length} karyawan (${mulai} s.d. ${selesai})?${info}`)) return;
+  DB.set('cuti', cuti.concat(baru));
+  addLog('Potong Cuti Massal', `${baru.length} karyawan, ${alasan}`);
+  bootstrap.Modal.getInstance(pcId('modalPotongCuti')).hide();
+  renderSaldoCuti(); toast(`✅ Cuti ${baru.length} karyawan dipotong.`);
+}
+function bukaLaporanCuti(){
+  if (!canAccess('cuti','v')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalLapCuti', 'Laporan Potong Cuti Massal'), th = todayStr().slice(0,4);
+  m.querySelector('.modal-dialog').classList.add('modal-lg');
+  m.querySelector('.modal-body').innerHTML = `<div class="row g-2 mb-2"><div class="col-6"><label class="small" for="lcDari">Dari</label><input type="date" class="form-control" id="lcDari" value="${th - 1}-01-01" onchange="lcTampil()"></div>
+    <div class="col-6"><label class="small" for="lcSampai">Sampai</label><input type="date" class="form-control" id="lcSampai" value="${th}-12-31" onchange="lcTampil()"></div></div>
+    <div class="d-flex gap-2 mb-2"><button type="button" class="btn btn-sm btn-success" onclick="lcExcel()">Export Excel</button><button type="button" class="btn btn-sm btn-danger" onclick="lcPdf()">Export PDF</button></div><div id="lcIsi" class="table-responsive"></div>`;
+  lcTampil();
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+const lcData = () => DB.get('cuti', []).filter(c => c.massal && c.mulai >= pcNilai('lcDari') && c.mulai <= pcNilai('lcSampai')).sort((a,b) => (a.mulai + a.dept + a.nama).localeCompare(b.mulai + b.dept + b.nama));
+const lcBaris = () => lcData().map(c => { const k = DB.get('karyawan', []).find(x => String(x.id) === String(c.karId)) || {}; return { Mulai:c.mulai, Selesai:c.selesai, NIP:k.nip || '', Nama:c.nama, Departemen:c.dept || '', Bagian:c.bagian || '', Hari:c.hari, Alasan:c.alasan, Oleh:c.oleh || '' }; });
+function lcTabel(){
+  const r = lcBaris(); if (!r.length) return '<div>Tidak ada data pada periode ini.</div>';
+  const dept = {}; r.forEach(x => { const d = dept[x.Departemen] ||= { o:new Set(), h:0 }; d.o.add(x.NIP + x.Nama); d.h += x.Hari; });
+  const t = (kepala, baris) => `<table class="table table-sm table-bordered small"><thead><tr>${kepala.map(h => `<th>${h}</th>`).join('')}</tr></thead><tbody>${baris.map(b => `<tr>${b.map(v => `<td>${esc(String(v))}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  return `<b>Rekap per departemen</b>${t(['Departemen','Karyawan','Total hari'], Object.entries(dept).map(([d,v]) => [d, v.o.size, v.h]))}<b>Rincian</b>${t(Object.keys(r[0]), r.map(Object.values))}`;
+}
+function lcTampil(){
+  const batch = [...new Map(lcData().map(c => [c.massal, c])).values()];
+  pcId('lcIsi').innerHTML = (canAccess('cuti','e') ? batch.map(c => `<button type="button" class="btn btn-sm btn-outline-danger me-1 mb-2" onclick="lcBatal('${esc(c.massal)}')">Batalkan ${esc(c.mulai)} · ${esc(c.alasan)}</button>`).join('') : '') + lcTabel();
+}
+function lcBatal(batch){
+  if (!canAccess('cuti','e')) return;
+  const cuti = DB.get('cuti', []), n = cuti.filter(c => c.massal === batch).length;
+  if (!confirm(`Batalkan potongan ini dan kembalikan cuti ${n} karyawan?`)) return;
+  DB.set('cuti', cuti.filter(c => c.massal !== batch));
+  addLog('Batal Potong Cuti Massal', `${n} karyawan`); lcTampil(); renderSaldoCuti();
+}
+function lcExcel(){
+  const r = lcBaris(); if (!r.length) return toast('Tidak ada data.');
+  const aman = r.map(x => Object.fromEntries(Object.entries(x).map(([k,v]) => [k, typeof v === 'string' ? v.replace(/^[=+@-]/, "'$&") : v])));
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(aman), 'Potong Cuti');
+  XLSX.writeFile(wb, `Potong_Cuti_${pcNilai('lcDari')}_${pcNilai('lcSampai')}.xlsx`);
+}
+function lcPdf(){
+  document.getElementById('lcCetak')?.remove();
+  const f = document.createElement('iframe'); f.id = 'lcCetak'; f.style.cssText = 'position:fixed;width:0;height:0;border:0';
+  f.onload = () => { f.contentWindow.focus(); f.contentWindow.print(); };
+  f.srcdoc = `<meta charset="utf-8"><style>body{font:11px Arial}table{border-collapse:collapse;width:100%;margin:6px 0 14px}th,td{border:1px solid #555;padding:3px;text-align:left}@page{size:A4 landscape;margin:10mm}</style><h3>Laporan Potong Cuti Massal<br><small>Periode ${esc(pcNilai('lcDari'))} s.d. ${esc(pcNilai('lcSampai'))}</small></h3>${lcTabel()}`;
+  document.body.appendChild(f);
+}
+document.querySelector('button[onclick="bukaCutiMassal()"]').insertAdjacentHTML('afterend', ' <button type="button" class="btn btn-danger mb-2" onclick="bukaPotongCuti()"><i class="bi bi-scissors me-1"></i> Potong Cuti Massal</button> <button type="button" class="btn btn-outline-primary mb-2" onclick="bukaLaporanCuti()"><i class="bi bi-file-earmark-text me-1"></i> Laporan Potong Cuti</button>');
 </script>
