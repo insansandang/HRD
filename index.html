@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.69.0';
+const APP_VER = '2.70.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9120,7 +9120,10 @@ function renderDasborLogin(){
   const m = new Map();
   const baris = d => m.get(d) || m.set(d, { dept:d, total:0, sudah:0, ok:0, gagal:0, akt:0 }).get(d);
   dlOrang = {};
-  aktif.forEach(k => { const d = k.dept || 'Tanpa departemen', r = baris(d); r.total++; if (masuk.has(String(k.id))) r.sudah++; else (dlOrang[d] ||= []).push(k.nama); });
+  const terakhir = {}, sudahNama = {}; // log sudah urut dari yang terbaru
+  log.forEach(x => { if (x.ok && x.karId !== '') terakhir[x.karId] ||= x.t; });
+  aktif.forEach(k => { const d = k.dept || 'Tanpa departemen', r = baris(d); r.total++; if (masuk.has(String(k.id))){ r.sudah++; (sudahNama[d] ||= []).push([k.nama, k.nip, terakhir[k.id] || 0]); } else (dlOrang[d] ||= []).push(k.nama); });
+  const daftarSudah = r => r.sudah ? `<details><summary class="btn btn-sm btn-outline-success py-0">${r.sudah} ▾</summary><div class="border rounded p-1 mt-1 small text-start" style="max-height:180px;overflow:auto;min-width:170px">${sudahNama[r.dept].sort((a,b) => b[2] - a[2]).map(([n,nip,t]) => `<div class="border-bottom py-1"><b>${esc(n)}</b><br>${esc(nip || '-')} · ${t ? new Date(t).toLocaleString('id-ID') : 'waktu tidak tercatat di periode ini'}</div>`).join('')}</div></details>` : '0';
   log.forEach(x => baris(x.dept)[x.ok ? 'ok' : 'gagal']++);
   akt.forEach(x => baris(x.dept).akt++);
   const jenis = {};
@@ -9130,7 +9133,7 @@ function renderDasborLogin(){
   const jml = f => dlRows.reduce((n,r) => n + r[f], 0), total = jml('total'), sudah = jml('sudah');
   const kartu = [['Departemen berhasil login', dlRows.filter(r => r.sudah || r.ok).length], ['Karyawan sudah login', `${sudah} / ${total}`], ['Belum login', total - sudah], ['Login berhasil', jml('ok')], ['Login gagal', jml('gagal')], ['Departemen ada gagal login', dlRows.filter(r => r.gagal).length]];
   document.getElementById('dlKartu').innerHTML = kartu.map(([l,v],i) => `<div class="col-6 col-md-4"><div class="stat-card ${['','c2','c3','c4'][i%4]}"><div><div class="lbl">${l}</div><div class="val">${v}</div></div></div></div>`).join('');
-  document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${r.sudah}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td><td>${r.akt}</td></tr>`).join('') || '<tr><td colspan="8">Belum ada data.</td></tr>';
+  document.getElementById('dlDept').innerHTML = dlRows.map((r,i) => `<tr><td>${esc(r.dept)}</td><td>${r.total}</td><td>${daftarSudah(r)}</td><td>${r.total > r.sudah ? `<button class="btn btn-sm btn-outline-primary py-0" onclick="lihatBelumLogin(${i})">${r.total - r.sudah}</button>` : 0}</td><td>${r.total ? Math.round(r.sudah / r.total * 100) + '%' : '-'}</td><td class="text-success">${r.ok}</td><td class="text-danger">${r.gagal}</td><td>${r.akt}</td></tr>`).join('') || '<tr><td colspan="8">Belum ada data.</td></tr>';
   document.getElementById('dlBelum').innerHTML = '';
 }
 function lihatBelumLogin(i){
