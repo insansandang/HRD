@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.65.0';
+const APP_VER = '2.66.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -3722,7 +3722,7 @@ function simpanKaryawan(){
   const old = id ? list.find(x => String(x.id) === String(id)) : {};
   const obj = {
     ...old,
-    id: id ? +id : uid(),
+    id: id ? +id : uid(), jadwalKerja: g('kJadwal'),
     nama, jk: g('kJk'), nik, tempatLahir: g('kTempatLahir'), tglLahir: g('kTglLahir'),
     agama: g('kAgama'), statusNikah: g('kNikah'), golDarah: g('kGolDarah'), pendidikan: g('kPendidikan'),
     nip, idAbsen: g('kIdAbsen'), statusKar: g('kStatusKar'), dept: g('kDept'), bagian: g('kBagian'), jabatan: g('kJabatan'),
@@ -9951,24 +9951,26 @@ function lembarProfil(a){
   const kotak = document.createElement('div'); kotak.innerHTML = nilaiProfil(a);
   const ukur = [...kotak.querySelectorAll('.grafik')].map(g => { const v = [...g.querySelectorAll('text')].filter((t,i) => i % 2 === 0 && t.textContent !== '-').map(t => +t.textContent); return v.length ? Math.round(v.reduce((s,n) => s+n, 0) / v.length) : null; });
   const busur = (label, n) => `<div class="busur"><svg viewBox="0 0 100 58"><path d="M10 50A40 40 0 0 1 90 50" fill="none" stroke="${diSisi}" stroke-width="12" opacity=".3"/><path d="M10 50A40 40 0 0 1 90 50" fill="none" stroke="${aksen}" stroke-width="12" pathLength="100" stroke-dasharray="${Math.min(100, n || 0)} 100"/><text x="50" y="50" text-anchor="middle" font-size="17" fill="${diSisi}">${n ?? '-'}</text></svg>${label}</div>`;
-  const karir = DB.get('karir', []).filter(x => String(x.karId) === String(a.id)).sort((x,y) => String(y.tgl).localeCompare(String(x.tgl))).slice(0,5);
+  const karir = DB.get('karir', []).filter(x => String(x.karId) === String(a.id)).sort((x,y) => String(y.tgl).localeCompare(String(x.tgl))).slice(0,3);
   const hak = hitungInfoHakCuti(a);
+  const bln = a.tglMasuk ? Math.max(0, Math.floor((Date.now() - new Date(a.tglMasuk)) / 2629800000)) : null;
+  const masa = bln == null ? '-' : `${Math.floor(bln / 12)} th ${bln % 12} bln`;
   const awal = String(a.nama || '?').trim().split(/\s+/).map(w => w[0]).slice(0,2).join('');
   return `<div class="lembar" style="--u:${esc(utama)};--t:${diSisi}">
   <div class="cv"><aside>
     <div class="foto">${a.foto ? `<img src="${esc(a.foto)}" alt="Foto">` : esc(awal)}</div>
-    ${judul('DATA PRIBADI')}${tabel([['NIK', e(a.nik)], ['Tempat lahir', e(a.tempatLahir)], ['Tgl lahir', tg(a.tglLahir)], ['Gender', e(a.jk)], ['Agama', e(a.agama)], ['Status', e(a.statusNikah)], ['Gol. darah', e(a.golDarah)]])}
+    ${judul('DATA PRIBADI')}${tabel([['NIK', e(a.nik)], ['Tempat lahir', e(a.tempatLahir)], ['Tgl lahir', tg(a.tglLahir)], ['Gender', e(a.jk)], ['Agama', e(a.agama)], ['Status nikah', e(a.statusNikah)], ['Gol. darah', e(a.golDarah)], ['Pendidikan', e(a.pendidikan)]])}
+    ${judul('KONTAK')}<p>☎ ${e(a.hp)}<br>✉ ${e(a.email)}<br><b>Alamat:</b> ${e(a.alamat)}<br><b>Kode pos:</b> ${e(a.kodePos)}<br><b>Domisili:</b> ${e(a.domisili)}</p>
     ${judul('PENILAIAN')}<div class="dua">${busur('Absensi', ukur[0])}${busur('KPI', ukur[1])}</div>
-    ${judul('KONTAK DARURAT')}<p><b>${e(a.daruratNama)}</b><br>${e(a.daruratHp)}</p><p>Ahli waris: ${e(a.waris)}</p>
+    ${judul('DARURAT & AHLI WARIS')}${tabel([['Darurat', e(a.daruratNama)], ['No. HP', e(a.daruratHp)], ['Ahli waris', e(a.waris)], ['Hubungan', e(a.warisHub)], ['No. HP', e(a.warisHp)]])}
   </aside><main>
     ${kop}
     <h1>${e(a.nama)}</h1><h2>${e(a.dept)}</h2><div class="jab">${e([a.jabatan, a.bagian].filter(Boolean).join(' · '))} · NIP ${e(a.nip)}</div>
-    ${judul('KONTAK')}<p>☎ ${e(a.hp)}<br>✉ ${e(a.email)}<br>⌂ ${e(a.alamat)} ${a.kodePos ? esc(a.kodePos) : ''}<br>Domisili: ${e(a.domisili)}</p>
-    ${judul('RIWAYAT KARIR')}${karir.length ? tabel(karir.map(x => [tg(x.tgl), `<b>${e(x.jabatan)}</b> (${e(x.jenis)})<br>${e([x.dept, x.bagian].filter(Boolean).join(' · '))}`])) : `<p>Bergabung ${tg(a.tglMasuk)} sebagai ${e(a.jabatan)}.</p>`}
-    ${judul('PENDIDIKAN')}<p>${e(a.pendidikan)}</p>
-    ${judul('KEPEGAWAIAN & ADMINISTRASI')}${tabel([['Tanggal masuk', tg(a.tglMasuk)], ['Sisa cuti', hak.berhak ? `${hak.sisa} dari ${hak.kuota} hari` : 'Belum berhak'], ['Bank / Rekening', `${e(a.bank)} / ${e(a.rek)}`], ['NPWP', e(a.npwp)], ['BPJS TK', e(a.bpjsTk)], ['BPJS Kes', e(a.bpjsKes)]])}
-  </main></div>
-  <div class="hal2">${kop}<h3>${e(a.nama)} · ${e(a.dept)}</h3><div class="kisi">${kotak.innerHTML}</div>${kesehatanProfil(a)}</div></div>`;
+    ${judul('KEPEGAWAIAN')}<div class="pasang">${tabel([['NIP', e(a.nip)], ['ID absen', e(a.idAbsen)], ['Bagian', e(a.bagian)], ['Jabatan', e(a.jabatan)], ['Jadwal kerja', `<b>${e(a.jadwalKerja)}</b>`], ['Status aktif', e(a.status)]])}${tabel([['Status karyawan', e(a.statusKar)], ['Tanggal masuk', tg(a.tglMasuk)], ['Akhir kontrak', tg(a.tglAkhirKontrak)], ['Masa kerja', masa], ['Sisa cuti', hak.berhak ? `${hak.sisa} dari ${hak.kuota} hari` : 'Belum berhak']])}</div>
+    ${judul('BANK, PAJAK & BPJS')}<div class="pasang">${tabel([['Bank', e(a.bank)], ['Rekening', e(a.rek)], ['NPWP', e(a.npwp)]])}${tabel([['BPJS TK', e(a.bpjsTk)], ['BPJS Kes', e(a.bpjsKes)]])}</div>
+    ${judul('RIWAYAT KARIR')}${karir.length ? tabel(karir.map(x => [tg(x.tgl), `<b>${e(x.jabatan)}</b> (${e(x.jenis)}) · ${e([x.dept, x.bagian].filter(Boolean).join(' / '))}`])) : `<p>Bergabung ${tg(a.tglMasuk)} sebagai ${e(a.jabatan)}.</p>`}
+    ${judul('GRAFIK')}<div class="mini"><div class="kisi">${kotak.innerHTML}</div>${kesehatanProfil(a)}</div>
+  </main></div></div>`;
 }
 window.tampilProfil = function(ids){
   const kars = DB.get('karyawan', []), list = ids.map(id => kars.find(k => String(k.id) === String(id))).filter(Boolean);
@@ -9976,19 +9978,63 @@ window.tampilProfil = function(ids){
   document.getElementById('profilView')?.remove();
   document.body.insertAdjacentHTML('beforeend', `<div id="profilView" style="position:fixed;inset:0;z-index:3000;background:#0f172a;display:flex;flex-direction:column;padding:8px;gap:8px"><div class="d-flex gap-2 justify-content-center"><button type="button" class="btn btn-light" onclick="document.getElementById('profilView').remove()">Tutup</button><button type="button" class="btn btn-primary" onclick="const w=document.querySelector('#profilView iframe').contentWindow;w.focus();w.print()">Cetak / Simpan PDF</button></div><iframe title="Profil karyawan" style="flex:1;width:100%;background:#94a3b8;border:0"></iframe></div>`);
   const css = `*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:11.5px/1.45 Arial,sans-serif;color:#1f2937}@page{size:A4;margin:0}
-  .lembar{width:210mm;margin:0 auto}.cv,.hal2{background:#fff;min-height:296mm}.cv{display:flex;break-after:page}.hal2{padding:10mm;margin-top:6px}.lembar+.lembar{break-before:page;margin-top:12px}
-  aside{width:37%;background:var(--u);color:var(--t);padding:10mm 6mm}main{flex:1;padding:8mm}
-  .foto{width:48mm;height:48mm;margin:0 auto 8mm;border-radius:50%;border:5px solid #fff;overflow:hidden;background:#cbd5e1;color:#334155;display:flex;align-items:center;justify-content:center;font-size:36px}.foto img{width:100%;height:100%;object-fit:cover;object-position:center top}
+  .lembar{width:210mm;height:296mm;margin:0 auto;overflow:hidden;background:#fff;break-inside:avoid}.cv{display:flex;min-height:296mm;background:#fff}.lembar+.lembar{break-before:page;margin-top:12px}
+  aside{width:34%;flex:none;background:var(--u);color:var(--t);padding:8mm 5mm}main{flex:1;min-width:0;padding:7mm 6mm}.pasang{display:flex;gap:8px}.pasang table{flex:1;align-self:flex-start}.pasang th{width:44%}
+  .foto{width:48mm;height:48mm;margin:0 auto 3mm;border-radius:50%;border:5px solid #fff;overflow:hidden;background:#cbd5e1;color:#334155;display:flex;align-items:center;justify-content:center;font-size:36px}.foto img{width:100%;height:100%;object-fit:cover;object-position:center top}
   header{display:flex;gap:10px;align-items:center;border-bottom:3px solid var(--u);padding-bottom:6px;margin-bottom:10px}header img{height:46px;max-width:90px;object-fit:contain}header b{display:block;font-size:15px}header small{display:block}
   h1{font-size:34px;line-height:1.1;margin:6px 0;text-transform:uppercase;color:var(--u);overflow-wrap:anywhere}h2{font-size:21px;margin:0;letter-spacing:2px;text-transform:uppercase}.jab{color:#64748b;margin-top:2px}
   .jdl{display:flex;align-items:center;margin:12px 0 7px}.jdl:before,.jdl:after{content:'';flex:1;height:3px;background:currentColor}.jdl span{padding:3px 14px;border-radius:20px;font-weight:700;letter-spacing:1px;font-size:11px}
   main .jdl{color:var(--u)}main .jdl span{background:var(--u);color:var(--t)}aside .jdl span{border:2px solid currentColor}
   table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:2px 4px 2px 0;overflow-wrap:anywhere}th{font-weight:400;opacity:.75;width:34%}
   .dua{display:flex;gap:8px}.busur{flex:1;text-align:center}.busur svg{width:100%}
-  .kisi{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}.grafik{break-inside:avoid;border:1px solid #cbd5e1;border-top:5px solid var(--u);border-radius:8px;padding:8px}.grafik svg{max-width:100%!important}.judul-kes{color:var(--u);margin:16px 0 0;font-size:15px}
-  @media print{.hal2{margin-top:0}body{zoom:1!important}}`;
+  .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.mini .kisi{display:contents}.grafik{break-inside:avoid;border:1px solid #cbd5e1;border-top:3px solid var(--u);border-radius:5px;padding:3px 4px;font-size:9px;line-height:1.3}.grafik svg{width:100%!important;display:block}.judul-kes{display:none}
+  @media print{.lembar+.lembar{margin-top:0}body{zoom:1!important}}`;
   const f = document.querySelector('#profilView iframe');
-  f.onload = () => { f.contentDocument.body.style.zoom = Math.min(1, f.clientWidth / 800); };
+  f.onload = () => {
+    // bila isi lebih panjang dari A4, seluruh lembar diperkecil agar tetap satu halaman
+    f.contentDocument.querySelectorAll('.cv').forEach(c => {
+      const a4 = c.parentElement.clientHeight;
+      for (let z = 1, i = 0; i < 3 && c.scrollHeight * z > a4 + 1; i++){
+        z = a4 / c.scrollHeight; c.style.zoom = z; c.style.width = (210 / z) + 'mm'; c.style.minHeight = (296 / z) + 'mm';
+      }
+    });
+    f.contentDocument.body.style.zoom = Math.min(1, f.clientWidth / 800);
+  };
   f.srcdoc = `<!doctype html><meta charset="utf-8"><style>${css}</style><body>${list.map(lembarProfil).join('')}</body>`;
 };
+</script>
+
+<script>
+// v2.66.0: jadwal kerja pada data karyawan (isi per orang atau massal)
+const JADWAL_KERJA = ['NS','SHIFT 1','SHIFT 2','SHIFT PAGI','SHIFT A','SHIFT B','SHIFT C'];
+const opsiJadwal = () => '<option value="">- pilih -</option>' + JADWAL_KERJA.map(j => `<option>${j}</option>`).join('');
+document.getElementById('kJabatan').parentElement.insertAdjacentHTML('afterend', `<div class="col-md-4"><label class="form-label" for="kJadwal">Jadwal Kerja</label><select class="form-select" id="kJadwal">${opsiJadwal()}</select></div>`);
+(function(){
+  const buka = openKaryawanModal;
+  openKaryawanModal = function(id){
+    const h = buka.apply(this, arguments);
+    document.getElementById('kJadwal').value = DB.get('karyawan', []).find(k => String(k.id) === String(id))?.jadwalKerja || '';
+    return h;
+  };
+})();
+function bukaJadwalMassal(){
+  if (!canAccess('karyawan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalJadwal', 'Atur Jadwal Kerja');
+  m.querySelector('.modal-body').innerHTML = `<select class="form-select mb-2" id="jkNilai" aria-label="Jadwal kerja">${opsiJadwal()}</select>
+    <input type="search" class="form-control mb-1" placeholder="Cari nama / NIP / departemen" oninput="document.querySelectorAll('#jkList label').forEach(l => l.style.display = l.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none')">
+    <label class="d-block"><input type="checkbox" onchange="document.querySelectorAll('#jkList label').forEach(l => { if (l.style.display !== 'none') l.firstChild.checked = this.checked })"> <b>Centang semua yang tampil</b></label>
+    <div id="jkList" class="border rounded p-2 mb-2" style="max-height:260px;overflow:auto">${DB.get('karyawan', []).filter(k => k.status === 'aktif').map(k => `<label class="d-block small"><input type="checkbox" value="${esc(String(k.id))}"> ${esc(k.nip)} · ${esc(k.nama)} · ${esc(k.dept || '-')} · ${esc(k.jadwalKerja || 'belum diisi')}</label>`).join('')}</div>
+    <button type="button" class="btn btn-primary-c w-100" onclick="simpanJadwalMassal()">Simpan jadwal</button>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function simpanJadwalMassal(){
+  if (!canAccess('karyawan','e')) return;
+  const j = document.getElementById('jkNilai').value, ids = new Set([...document.querySelectorAll('#jkList input:checked')].map(c => c.value));
+  if (!j || !ids.size) return toast('Pilih jadwal dan centang karyawan.');
+  const kars = DB.get('karyawan', []);
+  kars.forEach(k => { if (ids.has(String(k.id))) k.jadwalKerja = j; });
+  DB.set('karyawan', kars); addLog('Atur Jadwal Kerja', `${ids.size} karyawan: ${j}`);
+  bootstrap.Modal.getInstance(document.getElementById('modalJadwal')).hide(); renderKaryawan(); toast(`✅ Jadwal ${j} disimpan.`);
+}
+document.getElementById('btnSetujuFoto').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-info" onclick="bukaJadwalMassal()"><i class="bi bi-calendar-week"></i> Jadwal Kerja</button>');
 </script>
