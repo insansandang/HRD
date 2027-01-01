@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.60.3';
+const APP_VER = '2.61.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9687,3 +9687,54 @@ html[data-ui] #slipGajiModalBody .table thead th{background:#f1f5f9!important}
 html[data-ui] .section .table>:not(thead)>tr>*{background:var(--uiIsian,#fff)!important;box-shadow:none!important}
 html[data-ui="neon"] :is(.topbar,header.topbar){background:#141419!important}
 </style>
+
+<script>
+// v2.61.0: setting hak cuti massal (Pilihan 1 = Tanggal Masuk, Pilihan 2 = Persetujuan Manajemen)
+function bukaCutiMassal(){
+  if (!canAccess('cuti','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalCutiMassal', 'Setting Hak Cuti Massal');
+  const dept = [...new Set(DB.get('karyawan', []).filter(k => k.status === 'aktif').map(k => k.dept || '-'))].sort();
+  m.querySelector('.modal-body').innerHTML = `
+    <label class="form-label" for="cmBasis">Pilihan</label>
+    <select class="form-select mb-2" id="cmBasis" onchange="document.getElementById('cmTglBox').hidden = this.value !== 'manajemen'"><option value="tgl_masuk">1. Tanggal Masuk Kerja (+1 tahun)</option><option value="manajemen">2. Persetujuan Manajemen</option></select>
+    <div id="cmTglBox" hidden><label class="form-label" for="cmTgl">Tanggal mulai hak cuti</label><input type="date" class="form-control mb-2" id="cmTgl"></div>
+    <input type="number" min="0" class="form-control mb-2" id="cmKuota" placeholder="Kuota hari (kosong = tidak diubah)" aria-label="Kuota">
+    <input class="form-control mb-3" id="cmCatatan" placeholder="Catatan / nomor SK (opsional)" aria-label="Catatan">
+    <select class="form-select mb-2" id="cmDept" onchange="isiCutiMassal()" aria-label="Departemen"><option value="">Semua departemen</option>${dept.map(d => `<option>${esc(d)}</option>`).join('')}</select>
+    <label class="d-block mb-1"><input type="checkbox" id="cmSemua" checked onchange="document.querySelectorAll('#cmList input').forEach(c => c.checked = this.checked)"> <b>Centang semua</b></label>
+    <div id="cmList" class="border rounded p-2 mb-3" style="max-height:220px;overflow:auto"></div>
+    <button type="button" class="btn btn-primary-c w-100" onclick="simpanCutiMassal()">Terapkan ke yang dicentang</button>`;
+  isiCutiMassal();
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function isiCutiMassal(){
+  const d = document.getElementById('cmDept').value;
+  document.getElementById('cmSemua').checked = true;
+  document.getElementById('cmList').innerHTML = DB.get('karyawan', []).filter(k => k.status === 'aktif' && (!d || (k.dept || '-') === d))
+    .sort((a,b) => String(a.nama).localeCompare(String(b.nama)))
+    .map(k => `<label class="d-block small"><input type="checkbox" value="${esc(String(k.id))}" checked> ${esc(k.nip)} · ${esc(k.nama)} · ${esc(k.dept || '-')}</label>`).join('') || 'Tidak ada karyawan.';
+}
+function simpanCutiMassal(){
+  if (!canAccess('cuti','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const g = id => document.getElementById(id).value.trim();
+  const basis = g('cmBasis'), tgl = g('cmTgl'), kuota = g('cmKuota'), catatan = g('cmCatatan');
+  const ids = new Set([...document.querySelectorAll('#cmList input:checked')].map(c => c.value));
+  if (!ids.size) return toast('Belum ada karyawan yang dicentang.');
+  if (basis === 'manajemen' && !tgl) return toast('⚠️ Isi tanggal persetujuan manajemen.');
+  if (kuota !== '' && !(+kuota >= 0)) return toast('⚠️ Kuota tidak valid.');
+  if (!confirm(`Terapkan Pilihan ${basis === 'manajemen' ? 2 : 1} ke ${ids.size} karyawan?`)) return;
+  const list = DB.get('karyawan', []);
+  list.forEach(a => {
+    if (!ids.has(String(a.id))) return;
+    a.cutiBasis = basis;
+    a.cutiTglMgmt = basis === 'manajemen' ? tgl : '';
+    if (kuota !== '') a.cutiKuota = +kuota;
+    if (catatan) a.cutiCatatan = catatan;
+  });
+  DB.set('karyawan', list);
+  addLog('Setting Hak Cuti Massal', `${ids.size} karyawan, pilihan ${basis === 'manajemen' ? '2 (' + tgl + ')' : '1'}`);
+  bootstrap.Modal.getInstance(document.getElementById('modalCutiMassal')).hide();
+  renderSaldoCuti(); toast(`✅ Hak cuti ${ids.size} karyawan disimpan.`);
+}
+document.getElementById('cutiCari').closest('.row').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-success mb-2" onclick="bukaCutiMassal()"><i class="bi bi-people-fill me-1"></i> Setting Hak Cuti Massal</button>');
+</script>
