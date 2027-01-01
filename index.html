@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.68.0';
+const APP_VER = '2.69.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -10133,4 +10133,77 @@ document.querySelector('#sec-pengaturan > .row').insertAdjacentHTML('beforeend',
   loadPengaturan = function(){ muat.apply(this, arguments); const u = ucapan(), g = id => document.getElementById(id); g('utAktif').checked = u.aktif; g('utJudul').value = u.judul; g('utPesan').value = u.pesan; g('utCetak').value = u.cetak; g('utGrafik').value = u.grafik || 'batang'; };
   bootApp = function(){ const h = boot.apply(this, arguments); if (karyawanBiasa()){ goPage('profilsaya'); setTimeout(() => tampilUltah(false), 600); } return h; };
 })();
+</script>
+
+<script>
+// v2.69.0: jabatan & bagian huruf kapital, singkatan jabatan disatukan
+const SINGKATAN_JAB = [
+  [/^(KADEPT?|KA\.? ?DEPT?|KEPALA DEPT|KEPALA DEPARTE?MENT?)\b\.?/, 'KEPALA DEPARTEMEN'],
+  [/^(KABAG|KA\.? ?BAG|KA\.? ?BAGIAN|KEPALA BAG)\b\.?/, 'KEPALA BAGIAN'],
+  [/^(KASIE|KASI|KA\.? ?SIE|KA\.? ?SEKSI|KEPALA SIE)\b\.?/, 'KEPALA SEKSI'],
+  [/^(KARU|KA\.? ?REGU)\b\.?/, 'KEPALA REGU'],
+  [/^(KAJAGA|KA\.? ?JAGA)\b\.?/, 'KEPALA JAGA'],
+  [/^(KASATPAM|KA\.? ?SATPAM)\b\.?/, 'KEPALA SATPAM']];
+const kapital = v => String(v ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
+function jabBaku(v){
+  let s = kapital(v);
+  for (const [pola, baku] of SINGKATAN_JAB){
+    if (!pola.test(s)) continue;
+    s = s.replace(pola, baku);
+    // "KABAG / KEPALA BAGIAN" menjadi satu saja
+    s = s.split(/\s*\/\s*/).filter((x, i) => i === 0 || !SINGKATAN_JAB.some(([p, b]) => b === baku && p.test(x) && x.replace(p, baku) === baku) && x !== baku).join(' / ');
+    break;
+  }
+  return s;
+}
+const unikBy = (arr, f) => [...new Map(arr.map(x => [f(x), x])).values()];
+const rapiOrang = x => ({ ...x, ...(x.jabatan != null && { jabatan: jabBaku(x.jabatan) }), ...(x.bagian != null && { bagian: kapital(x.bagian) }) });
+const PERAPI = {
+  karyawan: v => v.map(rapiOrang), karir: v => v.map(rapiOrang), payroll_runs: v => v.map(rapiOrang),
+  users: v => v.map(u => typeof u.bagian === 'string' ? { ...u, bagian: kapital(u.bagian) } : u),
+  jabatans: v => unikBy(v.map(jabBaku).filter(Boolean), x => x),
+  bagians: v => unikBy(v.map(b => ({ ...b, nama: kapital(b.nama) })), b => kapital(b.dept) + '|' + b.nama),
+  skala_upah: v => Object.fromEntries(Object.entries(v).map(([th, isi]) => {
+    const baru = {};
+    Object.entries(isi || {}).forEach(([j, n]) => { const k = j === '-' ? j : jabBaku(j); if (!baru[k]) baru[k] = n; });
+    return [th, baru];
+  }))
+};
+(function(){
+  const simpan = DB.set.bind(DB);
+  DB.set = function(k, v){
+    if (v && PERAPI[k] && (k === 'jabatanBaku' || DB.get('jabatanBaku', false))) v = PERAPI[k](v);
+    return simpan(k, v);
+  };
+})();
+function perubahanJabatan(){
+  const peta = new Map(), catat = (jenis, a, b) => { if (a && a !== b) peta.set(jenis + a, [jenis, a, b]); };
+  DB.get('karyawan', []).forEach(k => { catat('Jabatan', k.jabatan, jabBaku(k.jabatan)); catat('Bagian', k.bagian, kapital(k.bagian)); });
+  DB.get('jabatans', []).forEach(j => catat('Jabatan', j, jabBaku(j)));
+  DB.get('bagians', []).forEach(b => catat('Bagian', b.nama, kapital(b.nama)));
+  return [...peta.values()].sort((a,b) => a[2].localeCompare(b[2]));
+}
+function bukaRapikanJabatan(){
+  if (!canAccess('karyawan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalJabatan', 'Rapikan Jabatan & Bagian'), r = perubahanJabatan();
+  // skala upah yang bergabung tetapi nilainya berbeda
+  const bentrok = [];
+  Object.entries(DB.get('skala_upah', {})).forEach(([th, isi]) => {
+    const lihat = {};
+    Object.entries(isi || {}).forEach(([j, n]) => { const k = jabBaku(j), s = JSON.stringify(n); if (lihat[k] && lihat[k] !== s) bentrok.push(`${th}: ${k}`); lihat[k] ||= s; });
+  });
+  m.querySelector('.modal-body').innerHTML = (bentrok.length ? `<div class="alert alert-danger small">Skala upah berbeda pada nama yang akan digabung: ${esc(bentrok.join(', '))}. Samakan dulu di Skala Upah agar tidak ada angka yang hilang.</div>` : '')
+    + `<div class="small mb-2">${r.length} nama akan diubah.</div><div class="border rounded p-2 mb-3 small" style="max-height:300px;overflow:auto">${r.map(([j,a,b]) => `<div>${j}: ${esc(a)} → <b>${esc(b)}</b></div>`).join('') || 'Semua sudah rapi.'}</div>
+    <button type="button" class="btn btn-primary-c w-100" ${bentrok.length ? 'disabled' : ''} onclick="terapkanJabatan()">Terapkan (backup diunduh dulu)</button>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function terapkanJabatan(){
+  if (!canAccess('karyawan','e') || !confirm('Ubah semua jabatan dan bagian sesuai daftar?')) return;
+  if (typeof backupJSON === 'function') backupJSON();
+  DB.set('jabatanBaku', true);
+  Object.keys(PERAPI).forEach(k => { const v = DB.get(k, null); if (v) DB.set(k, v); });
+  addLog('Rapikan Jabatan & Bagian', 'Huruf kapital dan singkatan disatukan');
+  bootstrap.Modal.getInstance(document.getElementById('modalJabatan')).hide(); renderKaryawan(); toast('✅ Jabatan dan bagian sudah dirapikan.');
+}
+document.getElementById('btnSetujuFoto').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-secondary" onclick="bukaRapikanJabatan()"><i class="bi bi-type"></i> Rapikan Jabatan</button>');
 </script>
