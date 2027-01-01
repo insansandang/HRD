@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.60.2';
+const APP_VER = '2.60.3';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -62,7 +62,7 @@ const SYNC = (function(){
   let client = null, state = 'local', msg = 'Mode Lokal';
   let timer = null;
   // Setiap permintaan cloud dibatasi waktunya agar tidak menggantung saat jaringan buruk
-  const BATAS_MS = 20000;
+  const BATAS_MS = 90000;
   function fetchBerbatas(url, opsi = {}){
     if (navigator.onLine === false) return Promise.reject(new TypeError('Perangkat offline'));
     const c = new AbortController();
@@ -1038,7 +1038,7 @@ body{background:radial-gradient(circle at 8% 4%,var(--t-bg1),transparent 36%),ra
         <div class="panel-head">
           <h6><i class="bi bi-receipt-cutoff me-1 text-success"></i> Slip Gaji Saya (Terotorisasi)</h6>
           <div class="d-flex gap-2 align-items-center">
-            <select class="form-select form-select-sm" style="width:auto" id="slipSayaTahun" onchange="renderSlipSaya()"></select>
+            <select class="form-select form-select-sm" style="width:auto" id="slipSayaTahun" onchange="this.dataset.dipilih=currentUser.username;renderSlipSaya()"></select>
           </div>
         </div>
         <div class="panel-body">
@@ -7909,8 +7909,23 @@ function karyawanSaya(){
     || (currentUser.nama && tunggal(kars.filter(x => String(x.nama || '').trim().toLowerCase() === String(currentUser.nama).trim().toLowerCase())))
     || null;
 }
+// NIP/ID berubah: cocokkan lewat nama, hanya bila nama itu unik, NIK tidak bertentangan,
+// dan ID pada slip tidak dimiliki karyawan lain
+const namaSlip = v => String(v ?? '').toUpperCase().replace(/[^A-Z]+/g, ' ').trim();
+function slipSeNama(a, r){
+  const n = namaSlip(a.nama);
+  if (!n || namaSlip(r.nama) !== n || nikSama(a.nik, r.nik) === false) return false;
+  const kars = DB.get('karyawan', []);
+  return kars.filter(k => namaSlip(k.nama) === n).length === 1
+    && !kars.some(k => String(k.id) !== String(a.id) && String(k.id) === String(r.karId));
+}
+function infoDiagnosaSlip(){
+  const semua = DB.get('payroll_runs', []), oto = semua.filter(r => r.authorized === true), a = karyawanSaya();
+  const nama = a ? oto.filter(r => namaSlip(r.nama) === namaSlip(a.nama)).length : 0;
+  return `Diagnosa: akun ${currentUser.username} · data karyawan ${a ? a.nama + ' (NIP ' + (a.nip || '-') + ')' : 'TIDAK TERHUBUNG'} · slip di perangkat ${semua.length} · terotorisasi ${oto.length} · senama ${nama} · ${document.getElementById('syncBadge')?.textContent || '-'}`;
+}
 function slipMilikSaya(r, a = karyawanSaya()){
-  if (a) return orangSama(a, r);
+  if (a) return orangSama(a, r) || slipSeNama(a, r);
   return currentUser.karyawanId != null && String(r.karId) === String(currentUser.karyawanId);
 }
 // Rapikan relasi slip → karyawan berdasarkan NIK: karId, NIP, dan NIK slip disamakan dengan data karyawan terkini.
@@ -7956,7 +7971,8 @@ function renderSlipSaya(){
 
   const thSel = document.getElementById('slipSayaTahun');
   const years = [...new Set([new Date().getFullYear().toString(), ...allAuthorized.map(x => String(x.periode).slice(0,4))])].sort((a,b) => b.localeCompare(a));
-  const curTh = thSel.value || years[0];
+  // awal: tahun slip terbaru (bukan tahun kalender), kecuali pengguna sudah memilih sendiri
+  const curTh = thSel.dataset.dipilih === currentUser.username ? thSel.value : String(allAuthorized[0]?.periode || years[0]).slice(0,4);
   thSel.innerHTML = `<option value="">Semua Tahun</option>` + years.map(y => `<option value="${y}">${y}</option>`).join('');
   thSel.value = curTh;
 
@@ -7978,7 +7994,7 @@ function renderSlipSaya(){
     <td class="text-end fw-extrabold text-success">${rp(r.gajiBersih)}</td>
     <td><span class="badge-soft active"><i class="bi bi-shield-check me-1"></i>Terotorisasi</span><div style="font-size:10.5px" class="text-muted">${tglID(r.authorizedAt)}</div></td>
     <td class="text-end"><button class="btn btn-sm btn-primary-c" onclick="lihatSlipGajiModal('${r.id}')"><i class="bi bi-eye me-1"></i> Lihat &amp; Cetak Slip</button></td>
-  </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">${esc(infoSlipKosong(allAuthorized.length))}<div class="mt-2"><button class="btn btn-sm btn-outline-primary" onclick="muatUlangSlip()"><i class="bi bi-arrow-repeat me-1"></i> Muat Ulang Data</button></div></td></tr>`;
+  </tr>`).join('') : `<tr><td colspan="8" class="text-center text-muted py-4">${esc(infoSlipKosong(allAuthorized.length))}<div class="small mt-2">${esc(infoDiagnosaSlip())}</div><div class="mt-2"><button class="btn btn-sm btn-outline-primary" onclick="muatUlangSlip()"><i class="bi bi-arrow-repeat me-1"></i> Muat Ulang Data</button></div></td></tr>`;
 }
 
 function buildSlipGajiHTML(r){
