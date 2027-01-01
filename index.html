@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.61.0';
+const APP_VER = '2.62.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9737,4 +9737,74 @@ function simpanCutiMassal(){
   renderSaldoCuti(); toast(`✅ Hak cuti ${ids.size} karyawan disimpan.`);
 }
 document.getElementById('cutiCari').closest('.row').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-success mb-2" onclick="bukaCutiMassal()"><i class="bi bi-people-fill me-1"></i> Setting Hak Cuti Massal</button>');
+</script>
+
+<script>
+// v2.62.0: cetak profil tampil di dalam halaman + grafik absensi & KPI
+function grafikProfil(judul, data){
+  const W = 360, x = i => 20 + i * 56;
+  return `<div style="break-inside:avoid;margin-top:14px"><b>${judul}</b><svg viewBox="0 0 ${W} 140" style="width:100%;max-width:520px;display:block">
+    <line x1="10" y1="118" x2="${W-6}" y2="118" stroke="#999"/>${data.map(([label, n], i) => {
+      const h = n == null ? 0 : Math.max(0, Math.min(100, n)), warna = h >= 85 ? '#16a34a' : h >= 70 ? '#d97706' : '#dc2626';
+      return `<rect x="${x(i)}" y="${118-h}" width="34" height="${h}" fill="${warna}"/><text x="${x(i)+17}" y="${112-h}" font-size="10" text-anchor="middle">${n == null ? '-' : n}</text><text x="${x(i)+17}" y="132" font-size="10" text-anchor="middle">${label}</text>`;
+    }).join('')}</svg></div>`;
+}
+const poinProfil = (PN = getPoinNilai()) => ( { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':getPoinTidakLengkap(),
+    'Telat & Pulang Cepat':50, 'Sakit':PN.sakit, 'Izin':PN.izin, 'Alpa':PN.alpa });
+function nilaiProfil(a){
+  const kini = new Date(), bulan = Array.from({ length:6 }, (_, i) => { const d = new Date(kini.getFullYear(), kini.getMonth() - 5 + i, 1); return [`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`, d.toLocaleString('id-ID', { month:'short' }) + ' ' + String(d.getFullYear()).slice(2)]; });
+  const abs = DB.get('absensi', []).filter(r => String(r.karId) === String(a.id)), kpi = DB.get('kinerja', []).filter(r => String(r.karId) === String(a.id));
+  const rata = v => v.length ? Math.round(v.reduce((s,n) => s+n, 0) / v.length * 10) / 10 : null;
+  const hadir = bulan.map(([b, l]) => [l, rata(abs.filter(r => String(r.tgl).startsWith(b)).map(r => {
+    const e = absEfektif(r, a), st = String(e.status || '');
+    if (statusTidakDinilaiSkor(st)) return undefined;
+    return e.poinMenit != null ? e.poinMenit : (st.startsWith('Sakit') ? poinProfil().Sakit : poinProfil()[st]);
+  }).filter(p => p !== undefined))]);
+  const nilai = bulan.map(([b, l]) => [l, rata(kpi.filter(r => String(r.tgl).startsWith(b) && r.nilai != null).map(r => +r.nilai))]);
+  return grafikProfil('Penilaian Absensi (6 bulan terakhir)', hadir) + grafikProfil('Nilai KPI (6 bulan terakhir)', nilai);
+}
+function idBoleh(id){ return canAccess('karyawan','v') ? id : karyawanSaya()?.id; }
+(function(){
+  const asli = cetakProfil, kartu = cetakKartu;
+  // ambil halaman cetak asli tanpa membuka jendela baru
+  function halaman(id){
+    let html = ''; const buka = window.open;
+    window.open = () => ({ document:{ write:h => html += h, close(){} }, focus(){}, print(){}, close(){} });
+    try { asli(id); } finally { window.open = buka; }
+    return html.replace(/<script[\s\S]*?<\/script>/gi, '');
+  }
+  window.tampilProfil = function(ids){
+    const kars = DB.get('karyawan', []), hal = [];
+    for (const id of ids){
+      const a = kars.find(k => String(k.id) === String(id)); if (!a) continue;
+      const h = halaman(a.id), isi = (h.match(/<body[^>]*>([\s\S]*)<\/body>/i) || [])[1];
+      if (isi) hal.push({ h, isi: isi + nilaiProfil(a) });
+    }
+    if (!hal.length) return toast('⚠️ Data karyawan tidak ditemukan. Hubungi HRD.');
+    document.getElementById('profilView')?.remove();
+    document.body.insertAdjacentHTML('beforeend', `<div id="profilView" style="position:fixed;inset:0;z-index:3000;background:#0f172a;display:flex;flex-direction:column;padding:8px;gap:8px">
+      <div class="d-flex gap-2 justify-content-center"><button type="button" class="btn btn-light" onclick="document.getElementById('profilView').remove()">Tutup</button><button type="button" class="btn btn-primary" onclick="const w=document.querySelector('#profilView iframe').contentWindow;w.focus();w.print()">Cetak / Simpan PDF</button></div>
+      <iframe title="Profil karyawan" style="flex:1;width:100%;background:#fff;border:0"></iframe></div>`);
+    const gaya = '<style>*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.lembar+.lembar{break-before:page;margin-top:24px}</style>';
+    const kepala = hal[0].h.split(/<body/i)[0].replace(/<\/head>/i, gaya + '</head>');
+    document.querySelector('#profilView iframe').srcdoc = kepala + '<body>' + hal.map(p => `<div class="lembar">${p.isi}</div>`).join('') + '</body></html>';
+  };
+  cetakProfil = id => tampilProfil([idBoleh(id)]);
+  cetakKartu = id => { const i = idBoleh(id); return i == null ? toast('⚠️ Akun belum terhubung ke data karyawan.') : kartu(i); };
+})();
+function bukaCetakProfil(){
+  if (!canAccess('karyawan','v')) return toast('⛔ Anda tidak memiliki akses.');
+  const m = modalFoto('modalCetakProfil', 'Cetak Profil Karyawan');
+  m.querySelector('.modal-body').innerHTML = `<input type="search" class="form-control mb-2" placeholder="Cari nama / NIP / departemen" oninput="document.querySelectorAll('#cpList label').forEach(l => l.style.display = l.textContent.toLowerCase().includes(this.value.toLowerCase()) ? '' : 'none')">
+    <div id="cpList" class="border rounded p-2 mb-2" style="max-height:300px;overflow:auto">${DB.get('karyawan', []).filter(k => k.status === 'aktif').map(k => `<label class="d-block small"><input type="checkbox" value="${esc(String(k.id))}"> ${esc(k.nip)} · ${esc(k.nama)} · ${esc(k.dept || '-')}</label>`).join('')}</div>
+    <button type="button" class="btn btn-primary-c w-100" onclick="cetakTerpilih()">Tampilkan profil yang dicentang</button>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function cetakTerpilih(){
+  const ids = [...document.querySelectorAll('#cpList input:checked')].map(c => c.value);
+  if (!ids.length) return toast('Centang karyawan terlebih dahulu.');
+  bootstrap.Modal.getInstance(document.getElementById('modalCetakProfil')).hide();
+  tampilProfil(ids);
+}
+document.getElementById('btnSetujuFoto').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-primary-c" onclick="bukaCetakProfil()"><i class="bi bi-printer"></i> Cetak Profil</button>');
 </script>
