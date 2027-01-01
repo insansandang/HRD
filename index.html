@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.66.0';
+const APP_VER = '2.67.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9941,7 +9941,7 @@ document.querySelector('button[onclick="bukaCutiMassal()"]').insertAdjacentHTML(
 <script>
 // v2.65.0: cetak profil model dua kolom, warna mengikuti ID Card per departemen
 function lembarProfil(a){
-  const st = DB.get('settings', {}), utama = warnaDept(a.dept), aksen = '#e0a32e';
+  const st = DB.get('settings', {}), pastel = ucapan().cetak === 'pastel', utama = pastel ? '#d97a5c' : warnaDept(a.dept), aksen = '#e0a32e';
   const diSisi = /^#[0-9a-f]{6}$/i.test(utama) && terang(utama) > .35 ? '#111827' : '#ffffff';
   const e = v => esc(String(v ?? '').trim() || '-');
   const tg = v => v ? e(tglID(v)) : '-';
@@ -9956,7 +9956,7 @@ function lembarProfil(a){
   const bln = a.tglMasuk ? Math.max(0, Math.floor((Date.now() - new Date(a.tglMasuk)) / 2629800000)) : null;
   const masa = bln == null ? '-' : `${Math.floor(bln / 12)} th ${bln % 12} bln`;
   const awal = String(a.nama || '?').trim().split(/\s+/).map(w => w[0]).slice(0,2).join('');
-  return `<div class="lembar" style="--u:${esc(utama)};--t:${diSisi}">
+  return `<div class="lembar${pastel ? ' pastel' : ''}" style="--u:${esc(utama)};--t:${diSisi}">
   <div class="cv"><aside>
     <div class="foto">${a.foto ? `<img src="${esc(a.foto)}" alt="Foto">` : esc(awal)}</div>
     ${judul('DATA PRIBADI')}${tabel([['NIK', e(a.nik)], ['Tempat lahir', e(a.tempatLahir)], ['Tgl lahir', tg(a.tglLahir)], ['Gender', e(a.jk)], ['Agama', e(a.agama)], ['Status nikah', e(a.statusNikah)], ['Gol. darah', e(a.golDarah)], ['Pendidikan', e(a.pendidikan)]])}
@@ -9988,7 +9988,7 @@ window.tampilProfil = function(ids){
   table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:2px 4px 2px 0;overflow-wrap:anywhere}th{font-weight:400;opacity:.75;width:34%}
   .dua{display:flex;gap:8px}.busur{flex:1;text-align:center}.busur svg{width:100%}
   .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.mini .kisi{display:contents}.grafik{break-inside:avoid;border:1px solid #cbd5e1;border-top:3px solid var(--u);border-radius:5px;padding:3px 4px;font-size:9px;line-height:1.3}.grafik svg{width:100%!important;display:block}.judul-kes{display:none}
-  @media print{.lembar+.lembar{margin-top:0}body{zoom:1!important}}`;
+  .pastel .cv{background:#fdf3e7}.pastel .busur text{fill:#3b2a20}.pastel aside{background:#cfe0d6;color:#3b2a20;border-radius:0 28px 28px 0}.pastel aside .foto{border-color:#fdf3e7}.pastel aside .jdl span{background:#fdf3e7;border:0}.pastel aside .jdl:before,.pastel aside .jdl:after{background:#fdf3e7}.pastel main .jdl span{background:#f8cdb8;color:#3b2a20}.pastel main .jdl:before,.pastel main .jdl:after{background:#f8cdb8}.pastel h1{color:#5a3a28}.pastel table{background:#fffaf3;border-radius:10px}.pastel aside table{background:transparent}.pastel main th,.pastel main td{padding-left:6px}.pastel .grafik{background:#fffaf3;border:0;border-top:4px solid #f5ab8a;border-radius:12px}.pastel .grafik:nth-child(3n+2){border-top-color:#a9c19a}.pastel .grafik:nth-child(3n){border-top-color:#8fb0cc}@media print{.lembar+.lembar{margin-top:0}body{zoom:1!important}}`;
   const f = document.querySelector('#profilView iframe');
   f.onload = () => {
     // bila isi lebih panjang dari A4, seluruh lembar diperkecil agar tetap satu halaman
@@ -10037,4 +10037,79 @@ function simpanJadwalMassal(){
   bootstrap.Modal.getInstance(document.getElementById('modalJadwal')).hide(); renderKaryawan(); toast(`✅ Jadwal ${j} disimpan.`);
 }
 document.getElementById('btnSetujuFoto').insertAdjacentHTML('beforebegin', '<button type="button" class="btn btn-sm btn-info" onclick="bukaJadwalMassal()"><i class="bi bi-calendar-week"></i> Jadwal Kerja</button>');
+</script>
+
+<script>
+// v2.67.0: dashboard karyawan gaya pastel, menu awal karyawan, ucapan ulang tahun
+const UCAPAN_AWAL = { aktif:true, judul:'Selamat Ulang Tahun, {nama}! 🎂', pesan:'Semoga sehat selalu, panjang umur, dan makin sukses. Terima kasih sudah menjadi bagian dari keluarga besar kami.', cetak:'pastel' };
+const ucapan = () => Object.assign({}, UCAPAN_AWAL, DB.get('ultah', {}));
+const karyawanBiasa = () => !!currentUser && kinerjaHanyaSaya();
+(function(){
+  const css = `#dbSaya{background:#fdf3e7;border-radius:26px;padding:12px;margin-bottom:14px;color:#3b2a20}
+  #dbSaya :is(h4,h5,h6,b,div,span,small,p,li){color:#3b2a20!important}
+  #dbSaya .k{background:#fffaf3;border-radius:20px;padding:12px;box-shadow:inset 0 3px 5px #fff,0 6px 14px rgba(120,80,40,.15)}
+  #dbSaya .hero{background:#f8cdb8;display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+  #dbSaya .hero img,#dbSaya .hero .av{width:96px;height:96px;border-radius:50%;object-fit:cover;object-position:top;border:5px solid #fffaf3;background:#cfe0d6;display:flex;align-items:center;justify-content:center;font-size:34px}
+  #dbSaya .g{display:grid;gap:10px;margin-top:10px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}#dbSaya .g2{grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  #dbSaya .angka{font-size:26px;font-weight:800;line-height:1.2}
+  #dbSaya .bar{display:flex;align-items:flex-end;gap:8px;height:130px}#dbSaya .bar>div{flex:1;text-align:center;font-size:11px}#dbSaya .bar i{display:block;border-radius:10px 10px 4px 4px;margin:0 auto 4px;width:70%}
+  #dbSaya .donat{width:120px;height:120px;border-radius:50%;position:relative;flex:none}#dbSaya .donat:after{content:'';position:absolute;inset:30px;border-radius:50%;background:#fffaf3}
+  #dbSaya .t{background:#e8866a;border:0;border-radius:99px;padding:7px 16px;font-weight:700;color:#fff;box-shadow:0 4px 8px rgba(150,70,40,.3)}`;
+  document.head.insertAdjacentHTML('beforeend', `<style>${css}</style>`);
+  document.getElementById('sec-profilsaya').insertAdjacentHTML('afterbegin', '<div id="dbSaya"></div>');
+})();
+function renderDbSaya(){
+  const box = document.getElementById('dbSaya'), a = karyawanSaya();
+  if (!a || !karyawanBiasa()) return box.innerHTML = '';
+  const jam = new Date().getHours(), salam = jam < 11 ? 'Selamat pagi' : jam < 15 ? 'Selamat siang' : jam < 18 ? 'Selamat sore' : 'Selamat malam';
+  const abs = DB.get('absensi', []).filter(r => String(r.karId) === String(a.id)).map(r => absEfektif(r, a)).sort((x,y) => String(x.tgl).localeCompare(String(y.tgl)));
+  const bln = todayStr().slice(0,7), ini = abs.filter(r => String(r.tgl).startsWith(bln)), hak = hitungInfoHakCuti(a);
+  const slip = DB.get('payroll_runs', []).filter(r => r.authorized === true && slipMilikSaya(r, a));
+  const kartu = [['#dfe8d2','✅','Hadir bulan ini', ini.filter(r => STATUS_HADIR.includes(r.status)).length, 'hari'], ['#f8cdb8','⏰','Terlambat', ini.filter(r => r.telatMnt > 0).length, 'kali bulan ini'], ['#fbe3a8','🌴','Sisa cuti', hak.berhak ? hak.sisa : 0, hak.berhak ? `dari ${hak.kuota} hari` : 'belum berhak'], ['#d3dfe9','💰','Slip gaji', slip.length, 'sudah dirilis']];
+  const menit = v => { const m = String(v || '').match(/^(\d{1,2})[:.](\d{2})/); return m ? +m[1] * 60 + +m[2] : null; };
+  const warna = ['#f5ab8a','#f5ca6b','#a9c19a','#e8866a','#8fb0cc','#86b8ae','#cda8cf'];
+  const hariKerja = abs.slice(-7).map(r => { const i = menit(r.jamIn), o = menit(r.jamOut); return [String(r.tgl).slice(8,10) + '/' + String(r.tgl).slice(5,7), i == null || o == null ? 0 : Math.round(((o - i + 1440) % 1440) / 6) / 10]; });
+  const hitung = {}; abs.filter(r => r.tgl >= new Date(Date.now() - 90 * 864e5).toISOString().slice(0,10)).forEach(r => hitung[r.status || '-'] = (hitung[r.status || '-'] || 0) + 1);
+  const total = Object.values(hitung).reduce((s,n) => s+n, 0); let p = 0;
+  const irisan = Object.values(hitung).map((n,i) => `${warna[i % 7]} ${p}% ${p += n / total * 100}%`).join(',');
+  const info = DB.get('pengumuman', []).filter(pgAktif).slice(0,3);
+  box.innerHTML = `<div class="k hero">${a.foto ? `<img src="${esc(a.foto)}" alt="Foto">` : `<div class="av">${esc(String(a.nama)[0] || '?')}</div>`}<div style="flex:1;min-width:180px"><h5 class="fw-bold mb-1">${salam}, ${esc(a.nama)}! ☀️</h5><div class="mb-2">${esc([a.jabatan, a.dept].filter(Boolean).join(' · '))}${a.jadwalKerja ? ' · ' + esc(a.jadwalKerja) : ''}</div><button type="button" class="t" onclick="cetakProfil(${Number(a.id)})">🖨️ Cetak Profil</button></div></div>
+  <div class="g">${kartu.map(([bg,ik,l,v,k]) => `<div class="k" style="background:${bg}"><div style="font-size:24px">${ik}</div><div>${l}</div><div class="angka">${v}</div><small>${k}</small></div>`).join('')}</div>
+  <div class="g g2"><div class="k"><b>Jam kerja 7 absensi terakhir</b><div class="bar mt-2">${hariKerja.map(([l,h],i) => `<div>${h || '-'}<i style="height:${Math.min(12,h) * 7}px;background:${warna[i]}"></i>${l}</div>`).join('') || 'Belum ada data.'}</div></div>
+  <div class="k"><b>Status absensi 90 hari</b><div class="d-flex gap-3 align-items-center mt-2"><div class="donat" style="background:conic-gradient(${irisan || '#eee 0 100%'})"></div><div class="small">${Object.entries(hitung).map(([s,n],i) => `<div><span style="color:${warna[i % 7]}!important">●</span> ${esc(s)} <b>${n}</b></div>`).join('') || 'Belum ada data.'}</div></div></div></div>
+  <div class="g g2"><div class="k"><b>Slip gaji terbaru</b>${slip.slice(0,3).map(r => `<div class="d-flex justify-content-between align-items-center border-bottom py-2"><span>${esc(String(r.periode))}</span><button type="button" class="t" onclick="lihatSlipGajiModal(${Number(r.id) || `'${esc(String(r.id))}'`})">Lihat</button></div>`).join('') || '<div class="small">Belum ada slip.</div>'}</div>
+  <div class="k" style="background:#cfe0d6"><b>📣 Pengumuman</b>${info.map(x => `<div class="border-bottom py-1 small"><b>${esc(x.judul || '')}</b></div>`).join('') || '<div class="small">Belum ada pengumuman.</div>'}</div></div>`;
+}
+function ultahHariIni(a){
+  const m = String(a?.tglLahir || '').match(/^\d{4}-(\d\d-\d\d)/); if (!m) return false;
+  const now = todayStr().slice(5), th = +todayStr().slice(0,4), kabisat = th % 4 === 0 && (th % 100 !== 0 || th % 400 === 0);
+  return m[1] === now || (m[1] === '02-29' && !kabisat && now === '02-28');
+}
+function tampilUltah(uji){
+  const a = karyawanSaya() || (uji ? { nama:'Nama Karyawan' } : null), u = ucapan();
+  if (!uji && (!u.aktif || !karyawanBiasa() || !ultahHariIni(a))) return;
+  const kunci = `${APP_PREFIX}ultah_${a.id}_${todayStr()}`;
+  if (!uji){ try { if (localStorage.getItem(kunci)) return; localStorage.setItem(kunci, '1'); } catch(e){} }
+  const isi = t => esc(String(t).replace(/\{nama\}/gi, a.nama));
+  const m = modalFoto('modalUltah', '🎉');
+  m.querySelector('.modal-body').innerHTML = `<div style="background:#f8cdb8;color:#3b2a20;border-radius:22px;padding:20px;text-align:center"><div style="font-size:60px">🎂🎈</div><div style="font-size:21px;font-weight:800">${isi(u.judul)}</div><div style="white-space:pre-line;margin-top:8px">${isi(u.pesan)}</div></div><button type="button" class="btn btn-primary-c w-100 mt-3" data-bs-dismiss="modal">Terima kasih</button>`;
+  bootstrap.Modal.getOrCreateInstance(m).show();
+}
+function simpanUcapan(){
+  if (!canAccess('pengaturan','e')) return toast('⛔ Anda tidak memiliki akses.');
+  const g = id => document.getElementById(id);
+  DB.set('ultah', { aktif:g('utAktif').checked, judul:g('utJudul').value.trim() || UCAPAN_AWAL.judul, pesan:g('utPesan').value.trim() || UCAPAN_AWAL.pesan, cetak:g('utCetak').value });
+  addLog('Atur Ucapan Ulang Tahun', ''); toast('✅ Tersimpan.');
+}
+document.querySelector('#sec-pengaturan > .row').insertAdjacentHTML('beforeend', `<div class="col-12"><div class="panel p-3"><h6 class="fw-bold">🎂 Ucapan Ulang Tahun & Cetak Profil</h6>
+  <label class="d-block mb-2"><input type="checkbox" id="utAktif"> Tampilkan pop up ulang tahun</label>
+  <input class="form-control mb-2" id="utJudul" aria-label="Judul ucapan"><textarea class="form-control mb-1" id="utPesan" rows="3" aria-label="Isi ucapan"></textarea><div class="small mb-2">Tulis {nama} untuk nama karyawan.</div>
+  <label class="form-label" for="utCetak">Warna cetak profil</label><select class="form-select mb-2" id="utCetak"><option value="pastel">Pastel (seperti dashboard)</option><option value="idcard">Warna ID Card departemen</option></select>
+  <button type="button" class="btn btn-sm btn-primary-c me-2" onclick="simpanUcapan()">Simpan</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="tampilUltah(true)">Lihat contoh (versi tersimpan)</button></div></div>`);
+(function(){
+  const profil = renderProfilSaya, muat = loadPengaturan, boot = bootApp;
+  renderProfilSaya = function(){ const h = profil.apply(this, arguments); renderDbSaya(); return h; };
+  loadPengaturan = function(){ muat.apply(this, arguments); const u = ucapan(), g = id => document.getElementById(id); g('utAktif').checked = u.aktif; g('utJudul').value = u.judul; g('utPesan').value = u.pesan; g('utCetak').value = u.cetak; };
+  bootApp = function(){ const h = boot.apply(this, arguments); if (karyawanBiasa()){ goPage('profilsaya'); setTimeout(() => tampilUltah(false), 600); } return h; };
+})();
 </script>
