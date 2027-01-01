@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.60.1';
+const APP_VER = '2.60.2';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9660,3 +9660,14 @@ document.querySelector('#sec-pengaturan > .row').children[0].insertAdjacentHTML(
 })();
 addEventListener('load', () => Store.siap.then(terapkanGaya));
 </script>
+
+<style id="cssPerbaikanSlip">/* v2.60.2: slip selalu seperti kertas (huruf gelap), tabel terbaca di semua gaya */
+html[data-ui] #slipGajiModalBody{--tx:#111827;--tx2:#475569;--bs-body-color:#111827;--bs-secondary-color:#475569;--bs-emphasis-color:#000;background:#fff;color:#111827!important}
+html[data-ui] #slipGajiModalBody :is(div,span,p,h1,h2,h3,h4,h5,h6,b,strong,small,label,td,th,li):not(.badge,.badge *,.text-success,.text-danger,.text-white){color:#111827!important}
+html[data-ui] #slipGajiModalBody .text-success{color:#146c43!important}
+html[data-ui] #slipGajiModalBody .text-danger{color:#b02a37!important}
+html[data-ui] #slipGajiModalBody .table{--bs-table-color:#111827;--bs-table-bg:#fff}
+html[data-ui] #slipGajiModalBody .table thead th{background:#f1f5f9!important}
+html[data-ui] .section .table>:not(thead)>tr>*{background:var(--uiIsian,#fff)!important;box-shadow:none!important}
+html[data-ui="neon"] :is(.topbar,header.topbar){background:#141419!important}
+</style>
