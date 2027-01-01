@@ -17,7 +17,7 @@
 const SUPABASE_URL = 'https://ftbklrovqjlybjtmuthd.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_s-IdfyWG92gD1nzTdV3Z8w_owIbJBRp';
 const APP_PREFIX = 'hris_db_';
-const APP_VER = '2.67.0';
+const APP_VER = '2.68.0';
 
 // Data absensi (besar) disimpan di IndexedDB; data lain tetap di localStorage.
 const Store = (function(){
@@ -9742,12 +9742,32 @@ document.getElementById('cutiCari').closest('.row').insertAdjacentHTML('beforebe
 <script>
 // v2.62.0: cetak profil tampil di dalam halaman + grafik absensi & KPI
 function grafikProfil(judul, data, maks = 100, warnaNilai = n => n >= 85 ? '#16a34a' : n >= 70 ? '#d97706' : '#dc2626'){
-  const W = 360, x = i => 20 + i * 56;
-  return `<div class="grafik"><b>${judul}</b><svg viewBox="0 0 ${W} 140" style="width:100%;max-width:520px;display:block">
-    <line x1="10" y1="118" x2="${W-6}" y2="118" stroke="#999"/>${data.map(([label, n], i) => {
-      const h = n == null ? 0 : Math.max(0, Math.min(100, n / maks * 100)), warna = n == null ? '#999' : warnaNilai(n);
-      return `<rect x="${x(i)}" y="${118-h}" width="34" height="${h}" fill="${warna}"/><text x="${x(i)+17}" y="${112-h}" font-size="10" text-anchor="middle">${n == null ? '-' : n}</text><text x="${x(i)+17}" y="132" font-size="10" text-anchor="middle">${label}</text>`;
-    }).join('')}</svg></div>`;
+  const jenis = DB.get('ultah', {}).grafik || 'batang';
+  const d = data.map(([l, n]) => [/^\d{4}-/.test(l) ? l.slice(5) + "'" + l.slice(2,4) : String(l).split(' ')[0], n, n == null ? '#94a3b8' : warnaNilai(n), n == null ? 0 : Math.max(0, Math.min(1, n / maks))]);
+  const t = (x, y, isi, uk = 13, posisi = 'middle') => `<text x="${x}" y="${y}" font-size="${uk}" font-weight="700" text-anchor="${posisi}">${isi}</text>`;
+  const angka = n => n == null ? '-' : n, cx = i => 20 + i * 40, cy = v => 88 - v * 68;
+  let isi = '', tinggi = 108;
+  if (jenis === 'mendatar'){
+    tinggi = d.length * 19 + 2;
+    isi = d.map(([l,n,w,v], i) => { const y = i * 19 + 3; return `<rect x="48" y="${y}" width="160" height="13" rx="6" fill="#e2e8f0"/><rect x="48" y="${y}" width="${v*160}" height="13" rx="6" fill="${w}"/>` + t(240, y+11, angka(n), 13, 'end') + t(2, y+11, l, 13, 'start'); }).join('');
+  } else if (jenis === 'cincin'){
+    tinggi = 140;
+    isi = d.map(([l,n,w,v], i) => { const x = 40 + (i % 3) * 80, y = 30 + Math.floor(i / 3) * 70; return `<circle cx="${x}" cy="${y}" r="23" fill="none" stroke="#e2e8f0" stroke-width="8"/><circle cx="${x}" cy="${y}" r="23" fill="none" stroke="${w}" stroke-width="8" pathLength="100" stroke-dasharray="${v*100} 100" transform="rotate(-90 ${x} ${y})"/>` + t(x, y+5, angka(n)) + t(x, y+39, l, 12); }).join('');
+  } else {
+    const ada = d.map(([,n,,v], i) => n == null ? null : `${cx(i)},${cy(v)}`).filter(Boolean);
+    if (jenis === 'garis' || jenis === 'area'){
+      if (jenis === 'area' && ada.length > 1) isi += `<polygon points="${ada[0].split(',')[0]},88 ${ada.join(' ')} ${ada.at(-1).split(',')[0]},88" fill="#93c5fd" opacity=".55"/>`;
+      isi += `<polyline points="${ada.join(' ')}" fill="none" stroke="#2563eb" stroke-width="3"/>`;
+    }
+    isi += '<line x1="2" y1="88" x2="238" y2="88" stroke="#94a3b8"/>' + d.map(([l,n,w,v], i) => {
+      const x = cx(i), y = cy(v);
+      const bentuk = n == null ? '' : jenis === 'batang' ? `<rect x="${x-13}" y="${y}" width="26" height="${v*68}" rx="4" fill="${w}"/>`
+        : jenis === 'titik' ? `<line x1="${x}" y1="88" x2="${x}" y2="${y}" stroke="${w}" stroke-width="4"/><circle cx="${x}" cy="${y}" r="7" fill="${w}"/>`
+        : `<circle cx="${x}" cy="${y}" r="5" fill="${w}"/>`;
+      return bentuk + t(x, n == null ? 82 : y - 8, angka(n)) + t(x, 104, l, 12);
+    }).join('');
+  }
+  return `<div class="grafik"><b>${judul}</b><svg viewBox="0 0 242 ${tinggi}" style="width:100%;max-width:520px;display:block">${isi}</svg></div>`;
 }
 const poinProfil = (PN = getPoinNilai()) => ( { 'Hadir':100, 'Dinas Luar':100, 'Terlambat':75, 'Pulang Cepat':75, 'Tidak Lengkap':getPoinTidakLengkap(),
     'Telat & Pulang Cepat':50, 'Sakit':PN.sakit, 'Izin':PN.izin, 'Alpa':PN.alpa });
@@ -9969,7 +9989,7 @@ function lembarProfil(a){
     ${judul('KEPEGAWAIAN')}<div class="pasang">${tabel([['NIP', e(a.nip)], ['ID absen', e(a.idAbsen)], ['Bagian', e(a.bagian)], ['Jabatan', e(a.jabatan)], ['Jadwal kerja', `<b>${e(a.jadwalKerja)}</b>`], ['Status aktif', e(a.status)]])}${tabel([['Status karyawan', e(a.statusKar)], ['Tanggal masuk', tg(a.tglMasuk)], ['Akhir kontrak', tg(a.tglAkhirKontrak)], ['Masa kerja', masa], ['Sisa cuti', hak.berhak ? `${hak.sisa} dari ${hak.kuota} hari` : 'Belum berhak']])}</div>
     ${judul('BANK, PAJAK & BPJS')}<div class="pasang">${tabel([['Bank', e(a.bank)], ['Rekening', e(a.rek)], ['NPWP', e(a.npwp)]])}${tabel([['BPJS TK', e(a.bpjsTk)], ['BPJS Kes', e(a.bpjsKes)]])}</div>
     ${judul('RIWAYAT KARIR')}${karir.length ? tabel(karir.map(x => [tg(x.tgl), `<b>${e(x.jabatan)}</b> (${e(x.jenis)}) · ${e([x.dept, x.bagian].filter(Boolean).join(' / '))}`])) : `<p>Bergabung ${tg(a.tglMasuk)} sebagai ${e(a.jabatan)}.</p>`}
-    ${judul('GRAFIK')}<div class="mini"><div class="kisi">${kotak.innerHTML}</div>${kesehatanProfil(a)}</div>
+    ${judul('GRAFIK')}<div style="font-size:11.5px;margin-bottom:4px">Warna nilai: <b style="color:#16a34a">hijau</b> baik · <b style="color:#d97706">oranye</b> perhatikan · <b style="color:#dc2626">merah</b> perlu tindakan</div><div class="mini"><div class="kisi">${kotak.innerHTML}</div>${kesehatanProfil(a)}</div>
   </main></div></div>`;
 }
 window.tampilProfil = function(ids){
@@ -9977,17 +9997,17 @@ window.tampilProfil = function(ids){
   if (!list.length) return toast('⚠️ Data karyawan tidak ditemukan. Hubungi HRD.');
   document.getElementById('profilView')?.remove();
   document.body.insertAdjacentHTML('beforeend', `<div id="profilView" style="position:fixed;inset:0;z-index:3000;background:#0f172a;display:flex;flex-direction:column;padding:8px;gap:8px"><div class="d-flex gap-2 justify-content-center"><button type="button" class="btn btn-light" onclick="document.getElementById('profilView').remove()">Tutup</button><button type="button" class="btn btn-primary" onclick="const w=document.querySelector('#profilView iframe').contentWindow;w.focus();w.print()">Cetak / Simpan PDF</button></div><iframe title="Profil karyawan" style="flex:1;width:100%;background:#94a3b8;border:0"></iframe></div>`);
-  const css = `*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:11.5px/1.45 Arial,sans-serif;color:#1f2937}@page{size:A4;margin:0}
+  const css = `*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}body{margin:0;font:13.5px/1.35 Arial,sans-serif;color:#1f2937}@page{size:A4;margin:0}
   .lembar{width:210mm;height:296mm;margin:0 auto;overflow:hidden;background:#fff;break-inside:avoid}.cv{display:flex;min-height:296mm;background:#fff}.lembar+.lembar{break-before:page;margin-top:12px}
   aside{width:34%;flex:none;background:var(--u);color:var(--t);padding:8mm 5mm}main{flex:1;min-width:0;padding:7mm 6mm}.pasang{display:flex;gap:8px}.pasang table{flex:1;align-self:flex-start}.pasang th{width:44%}
   .foto{width:48mm;height:48mm;margin:0 auto 3mm;border-radius:50%;border:5px solid #fff;overflow:hidden;background:#cbd5e1;color:#334155;display:flex;align-items:center;justify-content:center;font-size:36px}.foto img{width:100%;height:100%;object-fit:cover;object-position:center top}
-  header{display:flex;gap:10px;align-items:center;border-bottom:3px solid var(--u);padding-bottom:6px;margin-bottom:10px}header img{height:46px;max-width:90px;object-fit:contain}header b{display:block;font-size:15px}header small{display:block}
-  h1{font-size:34px;line-height:1.1;margin:6px 0;text-transform:uppercase;color:var(--u);overflow-wrap:anywhere}h2{font-size:21px;margin:0;letter-spacing:2px;text-transform:uppercase}.jab{color:#64748b;margin-top:2px}
-  .jdl{display:flex;align-items:center;margin:12px 0 7px}.jdl:before,.jdl:after{content:'';flex:1;height:3px;background:currentColor}.jdl span{padding:3px 14px;border-radius:20px;font-weight:700;letter-spacing:1px;font-size:11px}
+  header{display:flex;gap:12px;align-items:center;border-bottom:5px solid var(--u);padding-bottom:8px;margin-bottom:8px}header img{height:78px;max-width:120px;object-fit:contain}header b{display:block;font-size:25px;line-height:1.15;font-weight:900;text-transform:uppercase;color:var(--u)}header small{display:block;font-size:14px;margin-top:3px;font-weight:600}
+  h1{font-size:37px;line-height:1.1;margin:6px 0;text-transform:uppercase;color:var(--u);overflow-wrap:anywhere}h2{font-size:24px;margin:0;letter-spacing:2px;text-transform:uppercase}.jab{color:#475569;margin-top:2px;font-size:14.5px}
+  .jdl{display:flex;align-items:center;margin:9px 0 5px}.jdl:before,.jdl:after{content:'';flex:1;height:3px;background:currentColor}.jdl span{padding:3px 14px;border-radius:20px;font-weight:700;letter-spacing:.5px;font-size:13px}
   main .jdl{color:var(--u)}main .jdl span{background:var(--u);color:var(--t)}aside .jdl span{border:2px solid currentColor}
   table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:2px 4px 2px 0;overflow-wrap:anywhere}th{font-weight:400;opacity:.75;width:34%}
   .dua{display:flex;gap:8px}.busur{flex:1;text-align:center}.busur svg{width:100%}
-  .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.mini .kisi{display:contents}.grafik{break-inside:avoid;border:1px solid #cbd5e1;border-top:3px solid var(--u);border-radius:5px;padding:3px 4px;font-size:9px;line-height:1.3}.grafik svg{width:100%!important;display:block}.judul-kes{display:none}
+  .mini{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}.mini .kisi{display:contents}.grafik{break-inside:avoid;border:1px solid #cbd5e1;border-top:3px solid var(--u);border-radius:5px;padding:3px 4px;font-size:11.5px;font-weight:700;line-height:1.2}.grafik svg{width:100%!important;display:block}.judul-kes{display:none}
   .pastel .cv{background:#fdf3e7}.pastel .busur text{fill:#3b2a20}.pastel aside{background:#cfe0d6;color:#3b2a20;border-radius:0 28px 28px 0}.pastel aside .foto{border-color:#fdf3e7}.pastel aside .jdl span{background:#fdf3e7;border:0}.pastel aside .jdl:before,.pastel aside .jdl:after{background:#fdf3e7}.pastel main .jdl span{background:#f8cdb8;color:#3b2a20}.pastel main .jdl:before,.pastel main .jdl:after{background:#f8cdb8}.pastel h1{color:#5a3a28}.pastel table{background:#fffaf3;border-radius:10px}.pastel aside table{background:transparent}.pastel main th,.pastel main td{padding-left:6px}.pastel .grafik{background:#fffaf3;border:0;border-top:4px solid #f5ab8a;border-radius:12px}.pastel .grafik:nth-child(3n+2){border-top-color:#a9c19a}.pastel .grafik:nth-child(3n){border-top-color:#8fb0cc}@media print{.lembar+.lembar{margin-top:0}body{zoom:1!important}}`;
   const f = document.querySelector('#profilView iframe');
   f.onload = () => {
@@ -10098,18 +10118,19 @@ function tampilUltah(uji){
 function simpanUcapan(){
   if (!canAccess('pengaturan','e')) return toast('⛔ Anda tidak memiliki akses.');
   const g = id => document.getElementById(id);
-  DB.set('ultah', { aktif:g('utAktif').checked, judul:g('utJudul').value.trim() || UCAPAN_AWAL.judul, pesan:g('utPesan').value.trim() || UCAPAN_AWAL.pesan, cetak:g('utCetak').value });
+  DB.set('ultah', { aktif:g('utAktif').checked, judul:g('utJudul').value.trim() || UCAPAN_AWAL.judul, pesan:g('utPesan').value.trim() || UCAPAN_AWAL.pesan, cetak:g('utCetak').value, grafik:g('utGrafik').value });
   addLog('Atur Ucapan Ulang Tahun', ''); toast('✅ Tersimpan.');
 }
 document.querySelector('#sec-pengaturan > .row').insertAdjacentHTML('beforeend', `<div class="col-12"><div class="panel p-3"><h6 class="fw-bold">🎂 Ucapan Ulang Tahun & Cetak Profil</h6>
   <label class="d-block mb-2"><input type="checkbox" id="utAktif"> Tampilkan pop up ulang tahun</label>
   <input class="form-control mb-2" id="utJudul" aria-label="Judul ucapan"><textarea class="form-control mb-1" id="utPesan" rows="3" aria-label="Isi ucapan"></textarea><div class="small mb-2">Tulis {nama} untuk nama karyawan.</div>
   <label class="form-label" for="utCetak">Warna cetak profil</label><select class="form-select mb-2" id="utCetak"><option value="pastel">Pastel (seperti dashboard)</option><option value="idcard">Warna ID Card departemen</option></select>
+  <label class="form-label" for="utGrafik">Jenis grafik cetak profil</label><select class="form-select mb-2" id="utGrafik"><option value="batang">Batang tegak</option><option value="mendatar">Batang mendatar</option><option value="garis">Garis</option><option value="area">Area</option><option value="titik">Titik bertangkai</option><option value="cincin">Cincin persentase</option></select>
   <button type="button" class="btn btn-sm btn-primary-c me-2" onclick="simpanUcapan()">Simpan</button><button type="button" class="btn btn-sm btn-outline-secondary" onclick="tampilUltah(true)">Lihat contoh (versi tersimpan)</button></div></div>`);
 (function(){
   const profil = renderProfilSaya, muat = loadPengaturan, boot = bootApp;
   renderProfilSaya = function(){ const h = profil.apply(this, arguments); renderDbSaya(); return h; };
-  loadPengaturan = function(){ muat.apply(this, arguments); const u = ucapan(), g = id => document.getElementById(id); g('utAktif').checked = u.aktif; g('utJudul').value = u.judul; g('utPesan').value = u.pesan; g('utCetak').value = u.cetak; };
+  loadPengaturan = function(){ muat.apply(this, arguments); const u = ucapan(), g = id => document.getElementById(id); g('utAktif').checked = u.aktif; g('utJudul').value = u.judul; g('utPesan').value = u.pesan; g('utCetak').value = u.cetak; g('utGrafik').value = u.grafik || 'batang'; };
   bootApp = function(){ const h = boot.apply(this, arguments); if (karyawanBiasa()){ goPage('profilsaya'); setTimeout(() => tampilUltah(false), 600); } return h; };
 })();
 </script>
